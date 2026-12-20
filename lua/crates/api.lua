@@ -76,7 +76,7 @@ end
 ---@param url string
 ---@param on_exit fun(data: string?, cancelled: boolean)
 ---@return Job?
-local function start_job(url, on_exit)
+local function start_curl_job(url, on_exit)
     ---@type Job
     local job = {}
     ---@type uv.uv_pipe_t
@@ -243,7 +243,7 @@ local function fetch_search(name, callbacks)
         M.run_queued_jobs()
     end
 
-    local job = start_job(url, on_exit)
+    local job = start_curl_job(url, on_exit)
     if job then
         M.num_requests = M.num_requests + 1
         M.search_jobs[name] = {
@@ -321,7 +321,7 @@ function M.parse_crate(index_json_str, meta_json)
     local lines = vim.split(index_json_str, '\n', { trimempty = true })
 
     -- parse versions from sparse index file
-    ---@type table<string,ApiVersion>
+    ---@type ApiVersion[]
     local versions = {}
     for _, line in ipairs(lines) do
         local json = M.parse_json(line)
@@ -333,6 +333,7 @@ function M.parse_crate(index_json_str, meta_json)
             parsed = semver.parse_version(json.vers),
             yanked = json.yanked,
             features = ApiFeatures.new({}),
+            created = assert(DateTime.parse_rfc_3339(json.pubtime), "invalid `version.pubtime`"),
             deps = {},
         }
 
@@ -354,11 +355,12 @@ function M.parse_crate(index_json_str, meta_json)
             end
         end
 
+        -- collect deduplicated list from `features` and `features2`
         local features2 = json.features2 or {}
-
+        local function insert_features(features)
         ---@param name string
         ---@param members string[]
-        for name, members in pairs(json.features) do
+        for name, members in pairs(features) do
             for i, m in ipairs(members) do
                 if json.features[m] or features2[m] then
                     goto continue
@@ -382,17 +384,9 @@ function M.parse_crate(index_json_str, meta_json)
                 members = members,
             })
         end
-
-        ---@param name string
-        ---@param members string[]
-        for name, members in pairs(features2) do
-            table.sort(members, sort_feature_members)
-
-            version.features:insert({
-                name = name,
-                members = members,
-            })
         end
+        insert_features(json.features)
+        insert_features(features2)
 
         -- sort features
         table.sort(version.features.list, sort_features)
@@ -418,8 +412,13 @@ function M.parse_crate(index_json_str, meta_json)
             end
         end
 
-        versions[version.num] = version
+        table.insert(versions, version)
     end
+
+    -- sort versions
+    table.sort(versions, function(a, b)
+        return sort_semvers(a.parsed, b.parsed)
+    end)
 
     -- parse remaining metadata from api data
     ---@type table<string,any>
@@ -427,16 +426,16 @@ function M.parse_crate(index_json_str, meta_json)
     ---@type ApiCrate
     local crate = {
         name = c.id,
-        description = assert(c.description),
-        created = assert(DateTime.parse_rfc_3339(c.created_at)),
-        updated = assert(DateTime.parse_rfc_3339(c.updated_at)),
+        description = assert(c.description, "missing `crate.description`"),
+        created = assert(DateTime.parse_rfc_3339(c.created_at), "missing `crate.created_at`"),
+        updated = assert(DateTime.parse_rfc_3339(c.updated_at), "missing `crate.updated_at`"),
         downloads = assert(c.downloads),
         homepage = c.homepage,
         documentation = c.documentation,
         repository = c.repository,
         categories = {},
         keywords = {},
-        versions = {},
+        versions = versions,
     }
 
     ---@diagnostic disable-next-line: no-unknown
@@ -458,17 +457,6 @@ function M.parse_crate(index_json_str, meta_json)
             end
         end
     end
-
-    ---@diagnostic disable-next-line: no-unknown
-    for _, v in ipairs(meta_json.versions) do
-        local version = assert(versions[v.num])
-        version.created = assert(DateTime.parse_rfc_3339(v.created_at))
-        table.insert(crate.versions, version)
-    end
-    -- sort versions
-    table.sort(crate.versions, function(a, b)
-        return sort_semvers(a.parsed, b.parsed)
-    end)
 
     return crate
 end
@@ -542,11 +530,10 @@ local function fetch_crate(name, callbacks)
         elseif #id == 3 then
             url = string.format("%s/3/%s/%s", SPARSE_INDEX_ENDPOINT, string.sub(id, 1, 1), id)
         else
-            url = string.format("%s/%s/%s/%s", SPARSE_INDEX_ENDPOINT, string.sub(id, 1, 2), string.sub(id, 3, 4),
-                id)
+            url = string.format("%s/%s/%s/%s", SPARSE_INDEX_ENDPOINT, string.sub(id, 1, 2), string.sub(id, 3, 4), id)
         end
 
-        jobs[1] = start_job(url, function(json_str, cancelled)
+        jobs[1] = start_curl_job(url, function(json_str, cancelled)
             if refetch and name == id then
                 return
             end
@@ -559,9 +546,9 @@ local function fetch_crate(name, callbacks)
 
     do
         ---@type string
-        local url = string.format("%s/crates/%s", API_ENDPOINT, name)
+        local url = string.format("%s/crates/%s?include=categories,keywords,downloads", API_ENDPOINT, name)
 
-        jobs[2] = start_job(url, function(json_str, cancelled)
+        jobs[2] = start_curl_job(url, function(json_str, cancelled)
             if cancelled then
                 parse(cancelled)
                 return
