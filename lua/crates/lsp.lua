@@ -28,7 +28,11 @@ local M = {
 ---@return function
 function M.server(opts)
     opts = opts or {}
+    ---@type lsp.ServerCapabilities
     local capabilities = opts.capabilities or {}
+    -- Force `utf-8` position encoding
+    capabilities.positionEncoding = "utf-8"
+
     local on_request = opts.on_request or function(_, _) end
     local on_notify = opts.on_notify or function(_, _) end
     local handlers = opts.handlers or {}
@@ -152,7 +156,10 @@ function M.start_server()
         },
         on_exit = function(_code, _signal, client_id)
             if M.id == client_id then
-                vim.lsp.stop_client(client_id)
+                local client = vim.lsp.get_client_by_id(client_id)
+                if client then
+                    client:stop()
+                end
             end
         end,
     })

@@ -2,7 +2,7 @@ local edit = require("crates.edit")
 local util = require("crates.util")
 local state = require("crates.state")
 local toml = require("crates.toml")
-local TomlCrateSyntax = toml.TomlCrateSyntax
+local TomlCrateSyntax = toml.CrateSyntax
 local types = require("crates.types")
 local CratesDiagnosticKind = types.CratesDiagnosticKind
 
@@ -13,37 +13,39 @@ local M = {}
 ---@field action function
 
 function M.use_git_source()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
 
     if crate and crate.vers and not crate.git then
-        local api_crate = state.api_cache[crate:package()]
+        local api_crate = state.api_cache[crate:package().text]
         if api_crate and api_crate.repository then
-            edit.use_git_source(buf, crate, api_crate.repository)
+            edit.use_git_source(crate, api_crate.repository)
         else
-            util.notify(vim.log.levels.WARN, "No repository URL found for crate: %s", crate:package())
+            util.notify(
+                vim.log.levels.INFO,
+                "The `%s` crate has no repository specified",
+                crate:package().text
+            )
         end
     end
 end
 
 ---@param alt boolean?
 function M.upgrade_crate(alt)
-    local buf = util.current_buf()
-    local key, crate = util.get_crate_on_line(buf)
-    local info = util.get_buf_info(buf)
+    local pos = util.cursor_pos()
+    local key, crate = util.get_crate_at(pos)
+    local info = util.get_buf_info(pos.buf)
     if crate and info then
-        edit.upgrade_crates(buf, { [key] = crate }, info, alt)
+        edit.upgrade_crates({ [key] = crate }, info, alt)
     end
 end
 
 ---@param alt boolean?
 function M.upgrade_crates(alt)
-    local buf = util.current_buf()
-    local lines = util.selected_lines()
-    local crates = util.get_crates_on_line_span(buf, lines)
-    local info = util.get_buf_info(buf)
+    local range = util.selection_range()
+    local crates = util.get_crates_within(range)
+    local info = util.get_buf_info(range.buf)
     if next(crates) and info then
-        edit.upgrade_crates(buf, crates, info, alt)
+        edit.upgrade_crates(crates, info, alt)
     end
 end
 
@@ -52,27 +54,26 @@ function M.upgrade_all_crates(alt)
     local buf = util.current_buf()
     local cache = state.buf_cache[buf]
     if cache.crates and cache.info then
-        edit.upgrade_crates(buf, cache.crates, cache.info, alt)
+        edit.upgrade_crates(cache.crates, cache.info, alt)
     end
 end
 
 ---@param alt boolean?
 function M.update_crate(alt)
-    local buf = util.current_buf()
-    local key, crate = util.get_crate_on_line(buf)
-    local info = util.get_buf_info(buf)
+    local pos = util.cursor_pos()
+    local key, crate = util.get_crate_at(pos)
+    local info = util.get_buf_info(pos.buf)
     if crate and info then
-        edit.update_crates(buf, { [key] = crate }, info, alt)
+        edit.update_crates({ [key] = crate }, info, alt)
     end
 end
 
 function M.update_crates(alt)
-    local buf = util.current_buf()
-    local lines = util.selected_lines()
-    local crates = util.get_crates_on_line_span(buf, lines)
-    local info = util.get_buf_info(buf)
+    local range = util.selection_range()
+    local crates = util.get_crates_within(range)
+    local info = util.get_buf_info(range.buf)
     if next(crates) and info then
-        edit.update_crates(buf, crates, info, alt)
+        edit.update_crates(crates, info, alt)
     end
 end
 
@@ -81,127 +82,122 @@ function M.update_all_crates(alt)
     local buf = util.current_buf()
     local cache = state.buf_cache[buf]
     if cache.crates and cache.info then
-        edit.update_crates(buf, cache.crates, cache.info, alt)
+        edit.update_crates(cache.crates, cache.info, alt)
     end
 end
 
 function M.expand_plain_crate_to_inline_table()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        edit.expand_plain_crate_to_inline_table(buf, crate)
+        edit.expand_plain_crate_to_inline_table(crate)
     end
 end
 
 function M.extract_crate_into_table()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        edit.extract_crate_into_table(buf, crate)
+        edit.extract_crate_into_table(crate)
     end
 end
 
 function M.open_homepage()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        local api_crate = state.api_cache[crate:package()]
+        local api_crate = state.api_cache[crate:package().text]
         if api_crate and api_crate.homepage then
             util.open_url(api_crate.homepage)
         else
-            util.notify(vim.log.levels.INFO, "The crate '%s' has no homepage specified", crate:package())
+            util.notify(
+                vim.log.levels.INFO,
+                "The `%s` crate has no homepage specified",
+                crate:package().text
+            )
         end
     end
 end
 
 function M.open_repository()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        local api_crate = state.api_cache[crate:package()]
+        local api_crate = state.api_cache[crate:package().text]
         if api_crate and api_crate.repository then
             util.open_url(api_crate.repository)
         else
-            util.notify(vim.log.levels.INFO, "The crate '%s' has no repository specified", crate:package())
+            util.notify(
+                vim.log.levels.INFO,
+                "The `%s` crate has no repository specified",
+                crate:package().text
+            )
         end
     end
 end
 
 function M.open_documentation()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        local api_crate = state.api_cache[crate:package()]
+        local api_crate = state.api_cache[crate:package().text]
         local url = api_crate and api_crate.documentation
-        url = url or util.docs_rs_url(crate:package())
+        url = url or util.docs_rs_url(crate:package().text)
         util.open_url(url)
     end
 end
 
 function M.open_crates_io()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        util.open_url(util.crates_io_url(crate:package()))
+        util.open_url(util.crates_io_url(crate:package().text))
     end
 end
 
 function M.open_lib_rs()
-    local buf = util.current_buf()
-    local _, crate = util.get_crate_on_line(buf)
+    local _, crate = util.get_crate_at(util.cursor_pos())
     if crate then
-        util.open_url(util.lib_rs_url(crate:package()))
+        util.open_url(util.lib_rs_url(crate:package().text))
     end
 end
 
----@param buf integer
 ---@param crate TomlCrate
 ---@param name string
 ---@return fun()
-local function rename_crate_package_action(buf, crate, name)
+local function rename_crate_package_action(crate, name)
     return function()
-        edit.rename_crate_package(buf, crate, name)
+        edit.replace_range(crate:package().text_range, name)
     end
 end
 
----@param buf integer
 ---@param d CratesDiagnostic
 ---@return fun()
-local function remove_diagnostic_range_action(buf, d)
+local function remove_diagnostic_range_action(d)
     return function()
-        vim.api.nvim_buf_set_text(buf, d.lnum, d.col, d.end_lnum, d.end_col, {})
+        edit.replace_range(d.range, "")
     end
 end
 
----@param buf integer
----@param lines Span
+---@param lines LineRange
 ---@return fun()
-local function remove_lines_action(buf, lines)
+local function remove_lines_action(lines)
     return function()
-        vim.api.nvim_buf_set_lines(buf, lines.s, lines.e, false, {})
+        edit.replace_lines(lines, {})
     end
 end
 
----@param buf integer
 ---@param crate TomlCrate
+---@param feat_index integer
+---@return fun()
+local function remove_feature_action(crate, feat_index)
+    return function()
+        edit.disable_feature(crate, feat_index)
+    end
+end
+
 ---@param feat TomlFeature
 ---@return fun()
-local function remove_feature_action(buf, crate, feat)
+local function remove_feature_dep_prefix_action(feat)
     return function()
-        edit.disable_feature(buf, crate, feat)
-    end
-end
-
----@param buf integer
----@param crate TomlCrate
----@param feat TomlFeature
----@return fun()
-local function remove_feature_dep_prefix_action(buf, crate, feat)
-    return function()
-        local line = feat.line or crate.feat.line
-        local col_start = feat.col.s
-        local col_end = col_start + 4
-        vim.api.nvim_buf_set_text(buf, line, col_start, line, col_end, {})
+        local dep_start = util.range_start(feat.value.text_range)
+        local dep_end = util.range_start(feat.value.text_range)
+        dep_end.col = dep_end.col + 4
+        edit.replace_range(vim.range(dep_start, dep_end))
     end
 end
 
@@ -212,64 +208,59 @@ function M.get_actions()
 
     local buf = util.current_buf()
     local buf_cache = state.buf_cache[buf]
-    local line, col = util.cursor_pos()
-    local key, crate = util.get_crate_on_line(buf, line)
+    local cursor = util.cursor_pos()
+    local key, crate = util.get_crate_at(cursor)
 
     local diagnostics = util.get_buf_diagnostics(buf) or {}
-    for _, d in ipairs(diagnostics) do
-        if not d:contains(line, col) then
+    for _, diag in ipairs(diagnostics) do
+        if not diag.range:has(cursor) then
             goto continue
         end
 
-        if d.kind == CratesDiagnosticKind.SECTION_DUP then
+        if diag.kind == CratesDiagnosticKind.SECTION_DUP then
             table.insert(actions, {
                 name = "remove duplicate section",
-                action = remove_diagnostic_range_action(buf, d),
+                action = remove_diagnostic_range_action(diag),
             })
-        elseif d.kind == CratesDiagnosticKind.SECTION_DUP_ORIG then
+        elseif diag.kind == CratesDiagnosticKind.SECTION_DUP_ORIG then
             table.insert(actions, {
                 name = "remove original section",
-                action = remove_lines_action(buf, d.data["lines"]),
+                action = remove_lines_action(diag.data["lines"]),
             })
-        elseif d.kind == CratesDiagnosticKind.SECTION_INVALID then
-            table.insert(actions, {
-                name = "remove invalid dependency section",
-                action = remove_diagnostic_range_action(buf, d),
-            })
-        elseif d.kind == CratesDiagnosticKind.CRATE_DUP then
+        elseif diag.kind == CratesDiagnosticKind.CRATE_DUP then
             table.insert(actions, {
                 name = "remove duplicate crate",
-                action = remove_diagnostic_range_action(buf, d),
+                action = remove_diagnostic_range_action(diag),
             })
-        elseif d.kind == CratesDiagnosticKind.CRATE_DUP_ORIG then
+        elseif diag.kind == CratesDiagnosticKind.CRATE_DUP_ORIG then
             table.insert(actions, {
                 name = "remove original crate",
-                action = remove_diagnostic_range_action(buf, d),
+                action = remove_diagnostic_range_action(diag),
             })
-        elseif d.kind == CratesDiagnosticKind.CRATE_NAME_CASE then
+        elseif diag.kind == CratesDiagnosticKind.CRATE_NAME_CASE then
             table.insert(actions, {
                 name = "rename crate",
-                action = rename_crate_package_action(buf, d.data["crate"], d.data["crate_name"]),
+                action = rename_crate_package_action(diag.data["crate"], diag.data["crate_name"]),
             })
-        elseif crate and d.kind == CratesDiagnosticKind.FEAT_DUP then
+        elseif crate and diag.kind == CratesDiagnosticKind.FEAT_DUP then
             table.insert(actions, {
                 name = "remove duplicate feature",
-                action = remove_feature_action(buf, crate, d.data["feat"]),
+                action = remove_feature_action(crate, diag.data["feat_index"]),
             })
-        elseif crate and d.kind == CratesDiagnosticKind.FEAT_DUP_ORIG then
+        elseif crate and diag.kind == CratesDiagnosticKind.FEAT_DUP_ORIG then
             table.insert(actions, {
                 name = "remove original feature",
-                action = remove_feature_action(buf, crate, d.data["feat"]),
+                action = remove_feature_action(crate, diag.data["feat_index"]),
             })
-        elseif crate and d.kind == CratesDiagnosticKind.FEAT_INVALID then
+        elseif crate and diag.kind == CratesDiagnosticKind.FEAT_UNKNOWN then
             table.insert(actions, {
                 name = "remove invalid feature",
-                action = remove_feature_action(buf, crate, d.data["feat"]),
+                action = remove_feature_action(crate, diag.data["feat_index"]),
             })
-        elseif crate and d.kind == CratesDiagnosticKind.FEAT_EXPLICIT_DEP then
+        elseif crate and diag.kind == CratesDiagnosticKind.FEAT_EXPLICIT_DEP then
             table.insert(actions, {
                 name = "remove `dep:` prefix",
-                action = remove_feature_dep_prefix_action(buf, crate, d.data["feat"]),
+                action = remove_feature_dep_prefix_action(diag.data["feat"]),
             })
         end
 

@@ -1,7 +1,7 @@
 local M = {}
 
 ---@class CrateInfo
----@field lines Span
+---@field range vim.Range
 ---@field vers_line integer
 ---@field vers_match ApiVersion?
 ---@field vers_update ApiVersion?
@@ -71,9 +71,9 @@ M.ApiDependencyKind = {
 
 ---@class Requirement
 ---@field cond Cond
----@field cond_col Span -- Relative to the version requirement start
+---@field cond_col ColRange -- Relative to the version requirement start
 ---@field vers SemVer
----@field vers_col Span -- Relative to the version requirement start
+---@field vers_col ColRange
 
 -- See: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#version-requirement-syntax
 ---@enum Cond
@@ -99,11 +99,8 @@ M.Cond = {
 }
 
 ---@class CratesDiagnostic
----@field lnum integer
----@field end_lnum integer
----@field col integer
----@field end_col integer
----@field severity integer
+---@field range vim.Range
+---@field severity vim.diagnostic.Severity
 ---@field kind CratesDiagnosticKind
 ---@field data table<string,any>?
 ---@field message_args any[]?
@@ -116,14 +113,6 @@ function CratesDiagnostic.new(obj)
     return setmetatable(obj, { __index = CratesDiagnostic })
 end
 
----@param line integer
----@param col integer
----@return boolean
-function CratesDiagnostic:contains(line, col)
-    return (self.lnum < line or self.lnum == line and self.col <= col)
-        and (self.end_lnum > line or self.end_lnum == line and self.end_col > col)
-end
-
 ---@param template string
 ---@return string
 function CratesDiagnostic:message(template)
@@ -134,7 +123,8 @@ end
 ---@enum CratesDiagnosticKind
 M.CratesDiagnosticKind = {
     -- error
-    SECTION_INVALID = "section_invalid",
+    TOML_ERROR = "toml_error",
+    TOML_WARNING = "toml_warning",
     WORKSPACE_SECTION_NOT_DEFAULT = "workspace_section_not_default",
     WORKSPACE_SECTION_HAS_TARGET = "workspace_section_has_target",
     SECTION_DUP = "section_dup",
@@ -145,8 +135,7 @@ M.CratesDiagnosticKind = {
     VERS_NOMATCH = "vers_nomatch",
     VERS_YANKED = "vers_yanked",
     VERS_PRE = "vers_pre",
-    DEF_INVALID = "def_invalid",
-    FEAT_INVALID = "feat_invalid",
+    FEAT_UNKNOWN = "feat_unknown",
     FEAT_EXPLICIT_DEP = "feat_explicit_dep",
     -- warning
     VERS_UPGRADE = "vers_upgrade",
@@ -236,78 +225,101 @@ function SemVer:display()
     return text
 end
 
----@class Span
+---@class LineRange
+---@field buf integer
+---0-based start line.
+---@field start_row integer
+---0-based end-exclusive end line.
+---@field end_row integer
+local LineRange = {}
+M.LineRange = LineRange
+
+---Construct an new line range.
+---
+---@param buf integer
+---@param start_row integer
+---@param end_row integer
+---@return LineRange
+function LineRange.new(buf, start_row, end_row)
+    ---@type LineRange
+    local obj = {
+        buf = buf,
+        start_row = start_row,
+        end_row = end_row,
+    }
+    return setmetatable(obj, { __index = LineRange })
+end
+
+---Construct an empty line range.
+---
+---@param buf integer
+---@param row integer
+---@return LineRange
+function LineRange.pos(buf, row)
+    return LineRange.new(buf, row, row)
+end
+
+---Construct line range from a range.
+---
+---If the range end is at column zero, the line is considered to be excluded,
+---otherwise the line is considered included.
+---
+---@param range vim.Range
+---@return LineRange
+function LineRange.from_range(range)
+    local end_row = range.end_row
+    if range.end_col > 0 then
+        end_row = end_row + 1
+    end
+    return LineRange.new(range.buf, range.start_row, end_row)
+end
+
+---Convert the line range to a range.
+---
+---@return vim.Range
+function LineRange:to_range()
+    return vim.range(self.buf, self.start_row, 0, self.end_row, 0)
+end
+
+---Convert the line range to a range.
+---
+---@param row integer
+---@return boolean
+function LineRange:has(row)
+    return self.start_row <= row and row < self.end_row
+end
+
+---The number of lines spanned by this range.
+---
+---@return integer
+function LineRange:len()
+    return self.end_row - self.start_row
+end
+
+---@class ColRange
 ---@field s integer -- 0-indexed inclusive
 ---@field e integer -- 0-indexed exclusive
-local Span = {}
-M.Span = Span
+local ColRange = {}
+M.ColRange = ColRange
 
 ---@param s integer
 ---@param e integer
----@return Span
-function Span.new(s, e)
-    return setmetatable({ s = s, e = e }, { __index = Span })
-end
-
----@param p integer
----@return Span
-function Span.pos(p)
-    return Span.new(p, p + 1)
-end
-
----@return Span
-function Span.empty()
-    return Span.new(0, 0)
-end
-
----@param pos integer
----@return boolean
-function Span:contains(pos)
-    return self.s <= pos and pos < self.e
-end
-
----Create a new span with moved start and end bounds
----@param s integer
----@param e integer
----@return Span
-function Span:moved(s, e)
-    return Span.new(self.s + s, self.e + e)
-end
-
----@return fun(): integer?
-function Span:iter()
-    local i = self.s
-    local e = self.e
-    return function()
-        if i >= e then
-            return nil
-        end
-
-        local val = i
-        i = i + 1
-        return val
-    end
+---@return ColRange
+function ColRange.new(s, e)
+    return setmetatable({ s = s, e = e }, { __index = ColRange })
 end
 
 --- Converts it into the expected format for LSP completion items
----@param line integer
----@return lsp.Range
-function Span:range(line)
-    return {
-        start = {
-            line = line,
-            character = self.s
-        },
-        ['end'] = {
-            line = line,
-            character = self.e
-        },
-    }
+---@param range vim.Range
+---@return vim.Range
+function ColRange:at_range(range)
+    return vim.range(
+        range.buf,
+        range.start_row,
+        range.start_col + self.s,
+        range.start_row,
+        range.start_col + self.e
+    )
 end
-
----@class WorkingCrate
----@field name string
----@field line integer
----@field col Span
 
 return M

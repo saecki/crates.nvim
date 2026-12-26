@@ -42,17 +42,16 @@ local CUSTOM_NS = vim.api.nvim_create_namespace("crates.nvim")
 ---@type integer
 local DIAGNOSTIC_NS = vim.api.nvim_create_namespace("crates.nvim.diagnostic")
 
----@param buf integer
 ---@param d CratesDiagnostic
 ---@return vim.Diagnostic
-local function to_vim_diagnostic(buf, d)
+local function to_vim_diagnostic(d)
     ---@type vim.Diagnostic
     return {
-        bufnr = buf,
-        lnum = d.lnum,
-        end_lnum = d.end_lnum,
-        col = d.col,
-        end_col = d.end_col,
+        bufnr = d.range.buf,
+        lnum = d.range.start_row,
+        end_lnum = d.range.end_row,
+        col = d.range.start_col,
+        end_col = d.range.end_col,
         severity = d.severity,
         message = d:message(state.cfg.diagnostic[d.kind]),
         source = "crates",
@@ -70,11 +69,11 @@ function M.display_diagnostics(buf, diagnostics, custom_diagnostics)
 
     local buf_state = M.get_or_init(buf)
     for _, d in ipairs(diagnostics) do
-        local vim_diagnostic = to_vim_diagnostic(buf, d)
+        local vim_diagnostic = to_vim_diagnostic(d)
         table.insert(buf_state.diagnostics, vim_diagnostic)
     end
     for _, d in ipairs(custom_diagnostics) do
-        local vim_diagnostic = to_vim_diagnostic(buf, d)
+        local vim_diagnostic = to_vim_diagnostic(d)
         table.insert(buf_state.custom_diagnostics, vim_diagnostic)
     end
 
@@ -82,9 +81,8 @@ function M.display_diagnostics(buf, diagnostics, custom_diagnostics)
     vim.diagnostic.set(CUSTOM_NS, buf, buf_state.custom_diagnostics, { virtual_text = false })
 end
 
----@param buf integer
 ---@param infos CrateInfo[]
-function M.display_crate_info(buf, infos)
+function M.display_crate_info(infos)
     if not state.visible then
         return
     end
@@ -116,8 +114,9 @@ function M.display_crate_info(buf, infos)
             })
         end
 
-        vim.api.nvim_buf_clear_namespace(buf, CUSTOM_NS, info.lines.s, info.lines.e)
-        vim.api.nvim_buf_set_extmark(buf, CUSTOM_NS, info.vers_line, -1, {
+        local r = info.range
+        vim.api.nvim_buf_clear_namespace(r.buf, CUSTOM_NS, r.start_row, r.end_row + 1)
+        vim.api.nvim_buf_set_extmark(r.buf, CUSTOM_NS, info.vers_line, -1, {
             virt_text = virt_text,
             virt_text_pos = "eol",
             hl_mode = "combine",
@@ -135,7 +134,8 @@ function M.display_loading(buf, crates)
     local buf_state = M.get_or_init(buf)
 
     for _, crate in ipairs(crates) do
-        local vers_line = crate.vers and crate.vers.line or crate.lines.s
+        local vers_line = crate.vers and crate.vers.range.start_row
+            or crate.range.start_row
         buf_state.line_state[vers_line] = LineState.LOADING
 
         local virt_text = { { state.cfg.text.loading, state.cfg.highlight.loading } }

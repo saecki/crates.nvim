@@ -154,8 +154,7 @@ end
 ---@param opts WinOpts
 function M.update_win(width, height, title, text, opts)
     -- resize window
-    vim.api.nvim_win_set_width(M.win, width)
-    vim.api.nvim_win_set_height(M.win, height)
+    vim.api.nvim_win_resize(M.win, width, height)
 
     -- update text and highlights
     set_buf_content(M.buf, title, text)

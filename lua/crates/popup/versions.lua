@@ -2,7 +2,6 @@ local edit = require("crates.edit")
 local popup = require("crates.popup.common")
 local state = require("crates.state")
 local toml = require("crates.toml")
-local TomlCrateSyntax = toml.TomlCrateSyntax
 local util = require("crates.util")
 
 local M = {}
@@ -10,57 +9,30 @@ local M = {}
 ---@class VersContext
 ---@field buf integer
 ---@field crate TomlCrate
+---@field prev_vers TomlCrateVers?
 ---@field versions ApiVersion[]
-
 
 ---@param ctx VersContext
 ---@param line integer
 ---@param alt boolean?
 local function select_version(ctx, line, alt)
     local index = popup.item_index(line)
-    local crate = ctx.crate
     local version = ctx.versions[index]
     if not version then
         return
     end
 
-    ---@type Span
-    local line_span
-    line_span = edit.set_version(ctx.buf, crate, version.parsed, alt)
+    local lines_before = vim.api.nvim_buf_line_count(ctx.buf)
+    edit.set_version(ctx.crate, version.parsed, alt, ctx.prev_vers)
+    local lines_after = vim.api.nvim_buf_line_count(ctx.buf)
 
-    -- update only crate version position, not the parsed requirements
-    -- (or any other semantic information), so selecting another version
-    -- with `smart_insert` will behave predictable
-    if crate.syntax == TomlCrateSyntax.TABLE then
-        for line_nr in line_span:iter() do
-            ---@type string
-            local text = vim.api.nvim_buf_get_lines(ctx.buf, line_nr, line_nr + 1, false)[1]
-            text = toml.trim_comments(text)
-
-            local vers = toml.parse_crate_table_str(text, line_nr, toml.TABLE_VERS_PATTERN)
-            if vers then
-                crate.vers = crate.vers or vers
-                crate.vers.line = line_nr
-                crate.vers.col = vers.col
-                crate.vers.decl_col = vers.decl_col
-                crate.vers.quote = vers.quote
-            end
-        end
-    else -- ctx.crate.syntax == TomlCrateSyntax.INLINE_TABLE or ctx.crate.syntax == TomlCrateSyntax.PLAIN then
-        local line_nr = line_span.s
-        ---@type string
-        local text = vim.api.nvim_buf_get_lines(ctx.buf, line_nr, line_nr + 1, false)[1]
-        text = toml.trim_comments(text)
-
-        local c = toml.parse_inline_crate(text, line_nr)
-        if c and c.vers then
-            crate.vers = crate.vers or c.vers
-            crate.vers.line = line_nr
-            crate.vers.col = c.vers.col
-            crate.vers.decl_col = c.vers.decl_col
-            crate.vers.quote = c.vers.quote
-        end
+    -- Spans shift after an edit; stale columns would corrupt the next toggle.
+    local refreshed = toml.reparse_crate(ctx.crate, lines_after - lines_before)
+    if not refreshed then
+        util.notify(vim.log.levels.WARN, "Failed to re-parse crate after edit")
+        return
     end
+    ctx.crate = refreshed
 
     if state.cfg.popup.hide_on_select then
         popup.hide()
@@ -85,7 +57,7 @@ end
 function M.open(crate, versions, opts)
     popup.type = popup.Type.VERSIONS
 
-    local title = string.format(state.cfg.popup.text.title, crate:package())
+    local title = string.format(state.cfg.popup.text.title, crate:package().text)
     local vers_width = 0
     ---@type HighlightText[][]
     local versions_text = {}
@@ -134,15 +106,17 @@ function M.open(crate, versions, opts)
     ---@param _win integer
     ---@param buf integer
     popup.open_win(width, height, title, versions_text, opts, function(_win, buf)
+        ---@type VersContext
         local ctx = {
             buf = util.current_buf(),
             crate = crate,
+            prev_vers = crate.vers,
             versions = versions,
         }
         for _, k in ipairs(state.cfg.popup.keys.select) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     select_version(ctx, line)
                 end,
                 noremap = true,
@@ -154,7 +128,7 @@ function M.open(crate, versions, opts)
         for _, k in ipairs(state.cfg.popup.keys.select_alt) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     select_version(ctx, line, true)
                 end,
                 noremap = true,
@@ -166,7 +140,7 @@ function M.open(crate, versions, opts)
         for _, k in ipairs(state.cfg.popup.keys.copy_value) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     copy_version(versions, line)
                 end,
                 noremap = true,

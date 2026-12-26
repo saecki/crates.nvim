@@ -1,7 +1,5 @@
 local semver = require("crates.semver")
 local state = require("crates.state")
-local types = require("crates.types")
-local Span = types.Span
 
 local M = {}
 
@@ -12,31 +10,51 @@ local FeatureInfo = {
 }
 M.FeatureInfo = FeatureInfo
 
+---@param range vim.Range
+---@return vim.Pos
+function M.range_start(range)
+    return vim.pos(range.buf, range.start_row, range.start_col)
+end
+
+---@param range vim.Range
+---@return vim.Pos
+function M.range_end(range)
+    return vim.pos(range.buf, range.end_row, range.end_col)
+end
+
 ---@return integer
 function M.current_buf()
     return vim.api.nvim_get_current_buf()
 end
 
----@return integer, integer
+---@return vim.Pos
 function M.cursor_pos()
-    ---@type integer[]
-    local cursor = vim.api.nvim_win_get_cursor(0)
-    return cursor[1] - 1, cursor[2]
+    return vim.pos.cursor(0)
 end
 
----@return Span
-function M.selected_lines()
+---@return vim.Range
+function M.selection_range()
+    local function pos_from_mark(mark)
+        return vim.pos.mark(0, mark[1], mark[2])
+    end
+
     local info = vim.api.nvim_get_mode()
+    ---@type vim.Pos, vim.Pos
+    local a, b
     if info.mode:match("[vV]") then
-        ---@type integer
-        local s = vim.fn.getpos("v")[2]
-        ---@type integer
-        local e = vim.fn.getcurpos()[2]
-        return Span.new(s, e)
+        local v_o = vim.fn.getpos("v")
+        ---@type vim.Pos
+        a = vim.pos(0, v_o[2] - 1, v_o[3] - 1)
+        b = M.cursor_pos()
     else
-        local s = vim.api.nvim_buf_get_mark(0, "<")[1]
-        local e = vim.api.nvim_buf_get_mark(0, ">")[1]
-        return Span.new(s, e)
+        a = pos_from_mark(vim.api.nvim_buf_get_mark(0, "<"))
+        b = pos_from_mark(vim.api.nvim_buf_get_mark(0, ">"))
+    end
+
+    if a < b then
+        return vim.range(a, b)
+    else
+        return vim.range(b, a)
     end
 end
 
@@ -69,11 +87,10 @@ function M.get_crate_info(buf, key)
     return info and info[key]
 end
 
----@param buf integer
----@param lines Span
+---@param range vim.Range
 ---@return table<string,TomlCrate>
-function M.get_crates_on_line_span(buf, lines)
-    local cache = state.buf_cache[buf]
+function M.get_crates_within(range)
+    local cache = state.buf_cache[range.buf]
     local crates = cache and cache.crates
     if not crates then
         return {}
@@ -82,7 +99,7 @@ function M.get_crates_on_line_span(buf, lines)
     ---@type table<string,TomlCrate>
     local line_crates = {}
     for k, c in pairs(crates) do
-        if lines:contains(c.lines.s) or c.lines:contains(lines.s) then
+        if not range:intersect(c.range):is_empty() then
             line_crates[k] = c
         end
     end
@@ -90,20 +107,18 @@ function M.get_crates_on_line_span(buf, lines)
     return line_crates
 end
 
----@param buf integer
----@param line integer?
+---@param pos vim.Pos
 ---@return string?
 ---@return TomlCrate?
-function M.get_crate_on_line(buf, line)
-    line = line or M.cursor_pos()
-    local cache = state.buf_cache[buf]
+function M.get_crate_at(pos)
+    local cache = state.buf_cache[pos.buf]
     local crates = cache and cache.crates
     if not crates then
         return nil
     end
 
     for k, c in pairs(crates) do
-        if c.lines:contains(line) then
+        if c.range:has(pos) then
             return k, c
         end
     end
@@ -163,19 +178,14 @@ function M.features_info(crate, features)
         end
     end
 
-    if not crate.def or crate.def.enabled then
+    if crate:is_def_enabled() then
         info["default"] = FeatureInfo.ENABLED
         local api_feat = features.list[1]
         update_transitive(api_feat)
     end
 
-    local crate_features = crate.feat
-    if not crate_features then
-        return info
-    end
-
-    for _, crate_feat in ipairs(crate_features.items) do
-        local api_feat = features:get_feat(crate_feat.name)
+    for _, crate_feat in crate:feat_iter() do
+        local api_feat = features:get_feat(crate_feat.value.text)
         if api_feat then
             info[api_feat.name] = FeatureInfo.ENABLED
             update_transitive(api_feat)
@@ -186,7 +196,7 @@ function M.features_info(crate, features)
 end
 
 ---comment
----@param severity integer
+---@param severity vim.diagnostic.Severity
 ---@param s string
 ---@param ... any
 function M.notify(severity, s, ...)

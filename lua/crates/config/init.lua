@@ -424,9 +424,15 @@ local schema_diagnostic = section_entry(M.schema, {
     hidden = true,
 })
 entry(schema_diagnostic, {
-    name = "section_invalid",
+    name = "toml_error",
     type = STRING_TYPE,
-    default = "Invalid dependency section",
+    default = "TOML error: %s",
+    hidden = true,
+})
+entry(schema_diagnostic, {
+    name = "toml_warning",
+    type = STRING_TYPE,
+    default = "TOML warning: %s",
     hidden = true,
 })
 entry(schema_diagnostic, {
@@ -509,12 +515,6 @@ entry(schema_diagnostic, {
     hidden = true,
 })
 entry(schema_diagnostic, {
-    name = "def_invalid",
-    type = STRING_TYPE,
-    default = "Invalid boolean value",
-    hidden = true,
-})
-entry(schema_diagnostic, {
     name = "feat_dup",
     type = STRING_TYPE,
     default = "Duplicate feature entry",
@@ -527,9 +527,9 @@ entry(schema_diagnostic, {
     hidden = true,
 })
 entry(schema_diagnostic, {
-    name = "feat_invalid",
+    name = "feat_unknown",
     type = STRING_TYPE,
-    default = "Invalid feature",
+    default = "Unknown feature",
     hidden = true,
 })
 entry(schema_diagnostic, {

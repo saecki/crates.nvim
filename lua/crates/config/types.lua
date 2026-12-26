@@ -50,7 +50,8 @@
 ---@field error string
 
 ---@class DiagnosticConfig
----@field section_invalid string
+---@field toml_error string
+---@field toml_warning string
 ---@field workspace_section_not_default string
 ---@field workspace_section_has_target string
 ---@field section_dup string
@@ -64,10 +65,9 @@
 ---@field vers_pre string
 ---@field vers_yanked string
 ---@field vers_nomatch string
----@field def_invalid string
 ---@field feat_dup string
 ---@field feat_dup_orig string
----@field feat_invalid string
+---@field feat_unknown string
 ---@field feat_explicit_dep string
 
 ---@class PopupConfig

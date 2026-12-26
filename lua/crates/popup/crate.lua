@@ -265,8 +265,8 @@ function M.open(crate, opts)
         for _, k in ipairs(state.cfg.popup.keys.copy_value) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
-                    copy_value(ctx, line)
+                    local cursor = util.cursor_pos()
+                    copy_value(ctx, cursor.row)
                 end,
                 noremap = true,
                 silent = true,
@@ -277,8 +277,8 @@ function M.open(crate, opts)
         for _, k in ipairs(state.cfg.popup.keys.open_url) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
-                    open_url(ctx, line)
+                    local cursor = util.cursor_pos()
+                    open_url(ctx, cursor.row)
                 end,
                 noremap = true,
                 silent = true,

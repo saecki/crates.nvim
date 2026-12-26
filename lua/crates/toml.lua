@@ -1,89 +1,165 @@
 local semver = require("crates.semver")
 local types = require("crates.types")
-local Span = types.Span
+local LineRange = types.LineRange
+local util = require("crates.util")
 
 local M = {}
 
+---@enum TomlType
+local Type = {
+    BOOL = 1,
+    INT = 2,
+    FLOAT = 3,
+    STRING = 4,
+    ARRAY = 5,
+    INLINE_TABLE = 6,
+}
+
+local TYPE_NAMES = {
+    [Type.BOOL] = "bool",
+    [Type.INT] = "int",
+    [Type.FLOAT] = "float",
+    [Type.STRING] = "string",
+    [Type.ARRAY] = "array",
+    [Type.INLINE_TABLE] = "inline-table",
+}
+
+---@class TomlManifest
+---All parsed dependency section.
+---@field sections TomlSection[]
+---All parsed crates.
+---@field crates TomlCrate[]
+---List of identifiers at the start of a line. Used to do crate searches.
+---@field working_crates WorkingCrate[]
+local Manifest = {}
+
+---@param obj TomlManifest
+---@return TomlManifest
+function Manifest.new(obj)
+    return setmetatable(obj, { __index = Manifest })
+end
+
 ---@class TomlSection
----@field text string
----@field invalid boolean?
+---Range of the header text, including the brackets `[]`.
+---@field header_range vim.Range
+---The end-inclusive last non-whitespace line of the section.
+---@field last_line integer
+---The end-inclusive last decor line of the section.
+---@field last_decor_line integer
+---
+---Whether this is a workspace dependency.
 ---@field workspace boolean?
----@field target string?
+---The optional target string.
+---@field target TomlKey?
+---Whether these are `build-`, `dev-`, or regular dependencies.
 ---@field kind TomlSectionKind
----@field name string?
----@field name_col Span?
----@field lines Span
----@field header_col Span
+---
+---Whether this section is invalid, because both `workspace` and a more specific
+---`target` or `kind` are specified.
+---@field invalid boolean
+---
+---Name of the dependency, if the section defines one, e.g.
+---`[target.`cfg(unix).dependencies.daemonize]`
+---@field name TomlKey?
 local Section = {}
 M.Section = Section
 
 ---@enum TomlSectionKind
-local TomlSectionKind = {
+local SectionKind = {
     DEFAULT = 1,
     DEV = 2,
     BUILD = 3,
 }
-M.TomlSectionKind = TomlSectionKind
+M.TomlSectionKind = SectionKind
+
+---@param obj TomlSection
+---@return TomlSection
+function Section.new(obj)
+    return setmetatable(obj, { __index = Section })
+end
+
+---@return LineRange
+function Section:lines()
+    local r = self.header_range
+    return LineRange.new(r.buf, r.start_row, self.last_line + 1)
+end
+
+---@return LineRange
+function Section:decor_lines()
+    local r = self.header_range
+    return LineRange.new(r.buf, r.start_row, self.last_line + 1)
+end
+
+---@param override_name string?
+---@return string
+function Section:display(override_name)
+    ---@type string[]
+    local text = {}
+
+    if self.target then
+        table.insert(text, "target")
+        table.insert(text, self.target.quote.s .. self.target.text .. self.target.quote.s)
+    end
+
+    if self.workspace then
+        table.insert(text, "workspace")
+    end
+
+    if self.kind == SectionKind.DEFAULT then
+        table.insert(text, "dependencies")
+    elseif self.kind == SectionKind.DEV then
+        table.insert(text, "dev-dependencies")
+    elseif self.kind == SectionKind.BUILD then
+        table.insert(text, "build-dependencies")
+    end
+
+    table.insert(text, override_name or (self.name and self.name.text))
+
+    return "[" .. table.concat(text, ".") .. "]"
+end
+
+---An incomplete crate declaration, useful for crate name completion.
+---@class WorkingCrate
+---@field name TomlKey
+---@field eq vim.Range?
 
 ---@class TomlCrate
 --- The explicit name is either the name of the package, or a rename
 --- if the following syntax is used:
 --- explicit_name = { package = "package" }
----@field explicit_name string
----@field explicit_name_col Span
----@field lines Span
+---@field explicit_name TomlKey
+---@field range vim.Range
 ---@field syntax TomlCrateSyntax
----@field vers TomlCrateVers?
----@field registry TomlCrateString?
----@field path TomlCrateString?
----@field git TomlCrateString?
----@field branch TomlCrateString?
----@field tag TomlCrateString?
----@field rev TomlCrateString?
----@field pkg TomlCrateString?
----@field workspace TomlCrateBool?
----@field opt TomlCrateBool?
----@field def TomlCrateBool?
----@field feat TomlCrateFeat?
 ---@field section TomlSection
----@field dep_kind DepKind
+---@field dep_kind TomlDepKind
+---
+---List of all key-value pair entries.
+---Only filled for table and inlien-table syntax.
+---@field entries TomlEntry[]
+---
+---@field feat TomlCrateFeat?
+---@field vers TomlCrateVers?
+---@field registry TomlEntryString?
+---@field path TomlEntryString?
+---@field git TomlEntryString?
+---@field branch TomlEntryString?
+---@field tag TomlEntryString?
+---@field rev TomlEntryString?
+---@field pkg TomlEntryString?
+---@field workspace TomlEntryBool?
+---@field opt TomlEntryBool?
+---@field def TomlEntryBool?
 local Crate = {}
-M.Crate = Crate
 
 ---@enum TomlCrateSyntax
-local TomlCrateSyntax = {
+local CrateSyntax = {
     PLAIN = 1,
     INLINE_TABLE = 2,
     TABLE = 3,
 }
-M.TomlCrateSyntax = TomlCrateSyntax
+M.CrateSyntax = CrateSyntax
 
----@class TomlCrateEntry
----@field line integer -- 0-indexed
----@field col Span
----@field decl_col Span
----@field text string
----@field end_line integer?
----@field end_col integer?
-
----@class TomlCrateVers: TomlCrateEntry
----@field reqs Requirement[]
----@field quote Quotes
-
----@class TomlCrateString: TomlCrateEntry
----@field quote Quotes
-
----@class TomlCrateBool: TomlCrateEntry
----@field enabled boolean
-
----@class TomlCrateFeat: TomlCrateEntry
----@field items TomlFeature[]
----0-based line of `]`. Same as `line` for a single-line array.
----@field end_line integer?
----0-based column of `]`. Same as `col.e` for a single-line array.
----@field end_col integer?
-
----@enum DepKind
+---@enum TomlDepKind
 local DepKind = {
     REGISTRY = 1,
     PATH = 2,
@@ -92,127 +168,16 @@ local DepKind = {
 }
 M.DepKind = DepKind
 
----@class TomlFeature
----@field name string
----0-based buffer line of this feature
----@field line integer
----name span on `line` (absolute column)
----@field col Span
----quote/whitespace span on `line` (absolute column)
----@field decl_col Span
----@field quote Quotes
----@field comma boolean
-local TomlFeature = {}
-M.TomlFeature = TomlFeature
-
----@class Quotes
----@field s string
----@field e string?
-
-
----@param text string
----@param offset integer 1-based index into text
----@param start_line integer
----@param start_col integer
----@return integer, integer
-local function text_offset_to_pos(text, offset, start_line, start_col)
-    local line = start_line
-    local last_nl = 0
-    for i = 1, offset - 1 do
-        if text:byte(i) == 10 then
-            line = line + 1
-            last_nl = i
-        end
-    end
-    if last_nl == 0 then
-        return line, start_col + (offset - 1)
-    end
-    return line, (offset - 1) - last_nl
-end
-
----@param text string
----@param start_line integer?
----@param start_col integer?
----@return TomlFeature[]
-function M.parse_crate_features(text, start_line, start_col)
-    start_line = start_line or 0
-    start_col = start_col or 0
-    ---@type TomlFeature[]
-    local feats = {}
-    ---@param fds integer
-    ---@param qs string
-    ---@param fs integer
-    ---@param f string
-    ---@param fe integer
-    ---@param qe string?
-    ---@param fde integer
-    ---@param c string?
-    for fds, qs, fs, f, fe, qe, fde, c in text:gmatch([[[,]?()%s*(["'])()([^,"']*)()(["']?)%s*()([,]?)]]) do
-        local line, col_s = text_offset_to_pos(text, fs, start_line, start_col)
-        local _, col_e = text_offset_to_pos(text, fe, start_line, start_col)
-        local decl_line, decl_s = text_offset_to_pos(text, fds, start_line, start_col)
-        local decl_end_line, decl_e = text_offset_to_pos(text, fde, start_line, start_col)
-        -- Leading/trailing whitespace in `feat.text` can sit on a neighboring line.
-        -- Columns are only valid on `line`.
-        if decl_line ~= line then
-            decl_s = 0
-        end
-        if decl_end_line ~= line then
-            -- `col_e` is the exclusive name end (the closing quote). Keep the quote.
-            decl_e = col_e
-            if qe ~= "" then
-                decl_e = col_e + 1
-            end
-        end
-        ---@type TomlFeature
-        local feat = {
-            name = f,
-            line = line,
-            col = Span.new(col_s, col_e),
-            decl_col = Span.new(decl_s, decl_e),
-            quote = { s = qs, e = qe ~= "" and qe or nil },
-            comma = c == ",",
-        }
-        table.insert(feats, feat)
-    end
-
-    return feats
-end
-
 ---@param obj TomlCrate
 ---@return TomlCrate
 function Crate.new(obj)
-    if obj.vers then
-        obj.vers.reqs = semver.parse_requirements(obj.vers.text)
-    end
-    if obj.feat then
-        obj.feat.items = M.parse_crate_features(obj.feat.text, obj.feat.line, obj.feat.col.s)
-        if not obj.feat.end_line then
-            obj.feat.end_line = obj.feat.line
-            obj.feat.end_col = obj.feat.col.e
-        end
-    end
-    if obj.def then
-        obj.def.enabled = obj.def.text ~= "false"
-    end
-    if obj.workspace then
-        obj.workspace.enabled = obj.workspace.text ~= "false"
-    end
-    if obj.opt then
-        obj.opt.enabled = obj.opt.text ~= "false"
-    end
-
-    if obj.workspace then
-        obj.dep_kind = DepKind.WORKSPACE
-    elseif obj.path then
-        obj.dep_kind = DepKind.PATH
-    elseif obj.git then
-        obj.dep_kind = DepKind.GIT
-    else
-        obj.dep_kind = DepKind.REGISTRY
-    end
-
     return setmetatable(obj, { __index = Crate })
+end
+
+---@return LineRange
+function Crate:lines()
+    local r = self.range
+    return LineRange.new(r.buf, r.start_row, r.end_row + 1)
 end
 
 ---@return Requirement[]
@@ -220,49 +185,54 @@ function Crate:vers_reqs()
     return self.vers and self.vers.reqs or {}
 end
 
----@param name string
----@return TomlFeature?
-function Crate:get_feat(name)
-    if not self.feat or not self.feat.items then
-        return nil
-    end
-
-    for _, f in ipairs(self.feat.items) do
-        if f.name == name then
-            return f
-        end
-    end
-
-    return nil
+---@return TomlItem[]
+function Crate:feats()
+    return self.feat and self.feat.value.items or {}
 end
 
----@return TomlFeature[]
-function Crate:feats()
-    return self.feat and self.feat.items or {}
+---Get the index of a feature item by name.
+---@param name string
+---@return integer?
+function Crate:feat_index(name)
+    return self.feat and self.feat.by_name[name]
+end
+
+---An iterator that skips items with missing and non-string values.
+---The index is the item index in the `Crate:feats()` array, which includes the
+---items that are not returned by this iterator.
+---
+---@return fun(): integer?, TomlFeature?
+function Crate:feat_iter()
+    local items = self:feats()
+    local index = 1
+    return function()
+        while index <= #items do
+            local i = index
+            index = index + 1
+
+            local item = items[i]
+            if item.value and item.value.type == Type.STRING then
+                ---@cast item TomlFeature
+                return i, item
+            end
+        end
+    end
 end
 
 ---@return boolean
 function Crate:is_def_enabled()
-    return not self.def or self.def.enabled
+    return not self.def or self.def.value.value
 end
 
 ---@return boolean
 function Crate:is_workspace()
-    return not self.workspace or self.workspace.enabled
+    return not self.workspace or self.workspace.value.value
 end
 
----@return string
+---@return TomlKey|TomlString
 function Crate:package()
-    return self.pkg and self.pkg.text or self.explicit_name
-end
-
----@return integer, Span
-function Crate:package_pos()
-    if self.pkg then
-        return self.pkg.line, self.pkg.col
-    else
-        return self.lines.s, self.explicit_name_col
-    end
+    return (self.pkg and self.pkg.value)
+        or self.explicit_name
 end
 
 ---@return string
@@ -276,720 +246,1204 @@ function Crate:cache_key()
     )
 end
 
----@param obj TomlSection
----@return TomlSection
-function Section.new(obj)
-    return setmetatable(obj, { __index = Section })
-end
+---@class TomlCrateFeat: TomlEntryStringArray
+---Lookup table from feature name to index in the array.
+---@field by_name table<string, integer>
 
----@param override_name string?
----@return string
-function Section:display(override_name)
-    local text = "["
+---@class TomlFeature: TomlItemString
 
-    if self.target then
-        text = text .. self.target .. "."
-    end
+---@class TomlCrateVers: TomlEntryString
+---The version requirements.
+---@field reqs Requirement[]
 
-    if self.workspace then
-        text = text .. "workspace."
-    end
+---An assignment with a value
+---@class TomlEntry
+---The range of entry, excluding surrounding whitespace and the optional comma.
+---@field range vim.Range
+---Range of the value including surrounding whitespace, but excluding the comma.
+---@field decor vim.Range
+---The key of the entry.
+---@field key TomlKey?
+---The equals sign between key and value.
+---@field eq vim.Range?
+---The value of the entry.
+---@field value TomlValue?
+---Whether there is a comma after the `decor` range.
+---@field comma boolean
 
-    if self.kind == TomlSectionKind.DEFAULT then
-        text = text .. "dependencies"
-    elseif self.kind == TomlSectionKind.DEV then
-        text = text .. "dev-dependencies"
-    elseif self.kind == TomlSectionKind.BUILD then
-        text = text .. "build-dependencies"
-    end
+---@class TomlEntryString: TomlEntry
+---The text value of the string.
+---@field value TomlString
 
-    local name = override_name or self.name
-    if name then
-        text = text .. "." .. name
-    end
+---@class TomlEntryBool: TomlEntry
+---The boolean value.
+---@field value TomlBool
 
-    text = text .. "]"
+---@class TomlEntryStringArray: TomlEntry
+---The array values.
+---@field value TomlArray
 
-    return text
-end
+---An array item.
+---@class TomlItem
+---The range of entry, excluding surrounding whitespace and the optional comma.
+---@field range vim.Range
+---Range of the value including surrounding whitespace, but excluding the comma.
+---@field decor vim.Range
+---The value of the entry.
+---@field value TomlValue?
+---Whether there is a comma after the `decor` range.
+---@field comma boolean
 
----@param text string
----@param line_nr integer
----@param header_col Span
----@return TomlSection?
-function M.parse_section(text, line_nr, header_col)
-    ---@type string, integer, string
-    local prefix, suffix_s, suffix = text:match("^(.*)dependencies()(.*)$")
-    if not (prefix and suffix) then
-        return nil
-    end
+---@class TomlItemString: TomlItem
+---@field value TomlString
 
-    prefix = vim.trim(prefix)
-    suffix = vim.trim(suffix)
+---A TOML key. Can either be a bare identifier or a quoted string key.
+---@class TomlKey
+---@field literal_range vim.Range
+---@field text_range vim.Range
+---@field text string
+---@field quote Quotes?
 
-    ---@type TomlSection
-    local section = {
-        text = text,
-        invalid = false,
-        kind = TomlSectionKind.DEFAULT,
-        ---end bound is assigned when the section ends
-        ---@diagnostic disable-next-line: param-type-mismatch
-        lines = Span.new(line_nr, nil),
-        header_col = header_col,
-    }
+---@class TomlValue
+---Range of the literal value. String quotes are included.
+---@field literal_range vim.Range
+---The type of the value
+---@field type TomlType
 
-    local target = prefix
+---@class TomlInlineTable: TomlValue
+---The array may also contain values of other types or missing values, we retain
+---them so we can achieve better edits, even when there are parsing errors.
+---@field entries TomlEntry[]
+---The range inside the array brackets.
+---@field entries_range vim.Range
+---@field unclosed boolean
 
-    local dev_target = prefix:match("^(.*)dev%-$")
-    if dev_target then
-        target = vim.trim(dev_target)
-        section.kind = TomlSectionKind.DEV
-    end
+---@class TomlArray: TomlValue
+---The array may also contain values of other types or missing values, we retain
+---them so we can achieve better edits, even when there are parsing errors.
+---@field items TomlItem[]
+---The range inside the array brackets.
+---@field items_range vim.Range
+---@field unclosed boolean
 
-    local build_target = prefix:match("^(.*)build%-$")
-    if build_target then
-        target = vim.trim(build_target)
-        section.kind = TomlSectionKind.BUILD
-    end
+---@class TomlBool: TomlValue
+---@field value boolean
 
-    local workspace_target = target:match("^(.*)workspace%s*%.$")
-    if workspace_target then
-        section.workspace = true
-        target = vim.trim(workspace_target)
-    end
+---@class TomlString: TomlValue
+---@field text_range vim.Range
+---@field text string
+---@field quote Quotes
 
-    if target ~= "" then
-        local t = target:match("^target%s*%.(.+)%.$")
-        if t then
-            section.target = vim.trim(t)
-            target = ""
-        else
-            -- not a depndency section
-            return nil
-        end
-    end
+---@class Quotes
+---@field s string
+---@field e string?
 
-    if suffix then
-        local n_s, n, n_e = suffix:match("^%.%s*()(.+)()%s*$")
-        if n then
-            section.name = vim.trim(n)
-            local offset = header_col.s + 1 + suffix_s - 1
-            section.name_col = Span.new(n_s - 1 + offset, n_e - 1 + offset)
-            suffix = ""
-        end
-    end
+---@class TomlDiag
+---@field severity vim.diagnostic.Severity
+---@field range vim.Range
+---@field message string
 
-    section.invalid = (suffix ~= "")
-        or (section.workspace and section.kind ~= TomlSectionKind.DEFAULT)
-        or (section.workspace and section.target ~= nil)
-
-    return Section.new(section)
-end
-
----@param name string
----@return string
-local function table_bool_pattern(name)
-    return "^%s*" .. name .. "%s*=%s*()([^%s]*)()%s*$"
-end
-
----@param name string
----@return string
-local function table_str_pattern(name)
-    return [[^%s*]] .. name .. [[%s*=%s*(["'])()([^"']*)()(["']?)%s*$]]
-end
-
----@param name string
----@return string
-local function table_str_array_pattern(name)
-    return "%s*" .. name .. "%s*=%s*%[()([^%]]*)()[%]]%s*$"
-end
-
----@param name string
----@return string
-local function inline_table_bool_pattern(name)
-    return "^%s*()([^%s]+)()%s*=%s*{.-[,]?()%s*" .. name .. "%s*=%s*()([^%s,}]*)()%s*()[,]?.*[}]?%s*$"
-end
-
----@param name string
----@return string
-local function inline_table_str_pattern(name)
-    return [[^%s*()([^%s]+)()%s*=%s*{.-[,]?()%s*]] .. name .. [[%s*=%s*(["'])()([^"',%s}]*)()(["']?)%s*()[,]?.*[}]?%s*$]]
-end
-
----@param name string
----@return string
-local function inline_table_str_array_pattern(name)
-    return "^%s*()([^%s]+)()%s*=%s*{.-[,]?()%s*" .. name .. "%s*=%s*%[()([^%]]*)()[%]]%s*()[,]?.*[}]?%s*$"
-end
-
-M.TABLE_VERS_PATTERN = table_str_pattern("version")
-M.TABLE_REGISTRY_PATTERN = table_str_pattern("registry")
-M.TABLE_PATH_PATTERN = table_str_pattern("path")
-M.TABLE_GIT_PATTERN = table_str_pattern("git")
-M.TABLE_BRANCH_PATTERN = table_str_pattern("branch")
-M.TABLE_TAG_PATTERN = table_str_pattern("tag")
-M.TABLE_REV_PATTERN = table_str_pattern("rev")
-M.TABLE_PKG_PATTERN = table_str_pattern("package")
-M.TABLE_FEAT_PATTERN = table_str_array_pattern("features")
-M.TABLE_DEF_PATTERN = table_bool_pattern("default[_-]features")
-M.TABLE_WORKSPACE_PATTERN = table_bool_pattern("workspace")
-M.TABLE_OPT_PATTERN = table_bool_pattern("optional")
-
-M.INLINE_TABLE_VERS_PATTERN = inline_table_str_pattern("version")
-M.INLINE_TABLE_REGISTRY_PATTERN = inline_table_str_pattern("registry")
-M.INLINE_TABLE_PATH_PATTERN = inline_table_str_pattern("path")
-M.INLINE_TABLE_GIT_PATTERN = inline_table_str_pattern("git")
-M.INLINE_TABLE_BRANCH_PATTERN = inline_table_str_pattern("branch")
-M.INLINE_TABLE_TAG_PATTERN = inline_table_str_pattern("tag")
-M.INLINE_TABLE_REV_PATTERN = inline_table_str_pattern("rev")
-M.INLINE_TABLE_PKG_PATTERN = inline_table_str_pattern("package")
-M.INLINE_TABLE_FEAT_PATTERN = inline_table_str_array_pattern("features")
-M.INLINE_TABLE_DEF_PATTERN = inline_table_bool_pattern("default[_-]features")
-M.INLINE_TABLE_WORKSPACE_PATTERN = inline_table_bool_pattern("workspace")
-M.INLINE_TABLE_OPT_PATTERN = inline_table_bool_pattern("optional")
-
----@param line string
----@param line_nr integer
----@param pattern string
----@return table<string,any>?
-function M.parse_crate_table_str(line, line_nr, pattern)
-    local quote_s, str_s, text, str_e, quote_e = line:match(pattern)
-    if text then
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(str_s - 1, str_e - 1),
-            decl_col = Span.new(0, line:len()),
-            quote = { s = quote_s, e = quote_e ~= "" and quote_e or nil },
-        }
-    end
-end
-
----@param line string
----@param line_nr integer
----@param pattern string
----@return table<string,any>?
-function M.parse_crate_table_str_array(line, line_nr, pattern)
-    local array_s, text, array_e = line:match(pattern)
-    if text then
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(array_s - 1, array_e - 1),
-            decl_col = Span.new(0, line:len()),
-        }
-    end
-end
-
----Check if a line starts a multiline array for features
----@param line string
----@param name string
----@return integer?, string?, integer?
-local function check_multiline_array_start(line, name)
-    -- `array_s` is the 1-based index of the first char after `[`.
-    -- Feature names cannot contain `]` (Cargo: ASCII alphanumeric, `_`, `-`, `+`).
-    -- Reject keys that only *end* with `name` (`extra-features = [`).
-    local before, decl_s, array_s, partial_text = line:match("^(.-)()" .. name .. "%s*=%s*%[()([^%]]*)$")
-    if not array_s then
-        return nil, nil, nil
-    end
-    local last = before:sub(-1)
-    if before ~= "" and not last:match("[%s{,]") then
-        return nil, nil, nil
-    end
-    return array_s, partial_text, decl_s
-end
-
----@param feat TomlCrateFeat
----@param line integer
----@return boolean
-function M.feat_contains_line(feat, line)
-    local end_line = feat.end_line or feat.line
-    return line >= feat.line and line <= end_line
-end
-
----Parse remaining inline-table keys from the text after `]`.
----@param crate TomlCrate
----@param suffix string
----@param line_nr integer
----@param col_offset integer 0-based start of suffix on the line
-local function parse_inline_suffix(crate, suffix, line_nr, col_offset)
-    if not suffix:match("[^%s,}]") then
-        return
-    end
-
-    ---@param key string
-    ---@return table<string,any>?
-    local function str_entry(key)
-        local qs, str_s, text, str_e, qe = suffix:match(key .. [[%s*=%s*(["'])()([^"',%s}]*)()(["']?)]])
-        if not text then
-            return nil
-        end
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(col_offset + str_s - 1, col_offset + str_e - 1),
-            decl_col = Span.new(col_offset, col_offset + #suffix),
-            quote = { s = qs, e = qe ~= "" and qe or nil },
-        }
-    end
-
-    ---@param key string
-    ---@return table<string,any>?
-    local function bool_entry(key)
-        local bool_s, text, bool_e = suffix:match(key .. "%s*=%s*()([^%s,}]*)()")
-        if not text or text == "" then
-            return nil
-        end
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(col_offset + bool_s - 1, col_offset + bool_e - 1),
-            decl_col = Span.new(col_offset, col_offset + #suffix),
-        }
-    end
-
-    crate.vers = crate.vers or str_entry("version")
-    crate.registry = crate.registry or str_entry("registry")
-    crate.path = crate.path or str_entry("path")
-    crate.git = crate.git or str_entry("git")
-    crate.branch = crate.branch or str_entry("branch")
-    crate.tag = crate.tag or str_entry("tag")
-    crate.rev = crate.rev or str_entry("rev")
-    crate.pkg = crate.pkg or str_entry("package")
-    crate.def = crate.def or bool_entry("default[_-]features")
-    crate.workspace = crate.workspace or bool_entry("workspace")
-    crate.opt = crate.opt or bool_entry("optional")
-end
-
----@param line string
----@return boolean
-local function looks_like_assignment(line)
-    return line:match("^%s*[%w._-]+%s*=") ~= nil
-end
-
----@param line string
----@param line_nr integer
----@param pattern string
----@return table<string,any>?
-function M.parse_crate_table_bool(line, line_nr, pattern)
-    local bool_s, text, bool_e = line:match(pattern)
-    if text then
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(bool_s - 1, bool_e - 1),
-            decl_col = Span.new(0, line:len()),
-        }
-    end
-end
-
----@param crate TomlCrate
----@param line string
----@param line_nr integer
----@param pattern string
----@return table<string,any>?
-local function parse_inline_table_str(crate, line, line_nr, pattern)
-    local name_s, name, name_e, decl_s, quote_s, str_s, text, str_e, quote_e, decl_e = line:match(pattern)
-    if name then
-        crate.explicit_name = name
-        crate.explicit_name_col = Span.new(name_s - 1, name_e - 1)
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(str_s - 1, str_e - 1),
-            decl_col = Span.new(decl_s - 1, decl_e - 1),
-            quote = { s = quote_s, e = quote_e ~= "" and quote_e or nil },
-        }
-    end
-end
-
----@param crate TomlCrate
----@param line string
----@param line_nr integer
----@param pattern string
----@return table<string,any>?
-local function parse_inline_table_str_array(crate, line, line_nr, pattern)
-    local name_s, name, name_e, decl_s, array_s, text, array_e, decl_e = line:match(pattern)
-    if name then
-        crate.explicit_name = name
-        crate.explicit_name_col = Span.new(name_s - 1, name_e - 1)
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(array_s - 1, array_e - 1),
-            decl_col = Span.new(decl_s - 1, decl_e - 1),
-        }
-    end
-end
-
----@param crate TomlCrate
----@param line string
----@param line_nr integer
----@param pattern string
----@return table<string,any>?
-local function parse_inline_table_bool(crate, line, line_nr, pattern)
-    local name_s, name, name_e, decl_s, str_s, text, str_e, decl_e = line:match(pattern)
-    if name then
-        crate.explicit_name = name
-        crate.explicit_name_col = Span.new(name_s - 1, name_e - 1)
-        return {
-            text = text,
-            line = line_nr,
-            col = Span.new(str_s - 1, str_e - 1),
-            decl_col = Span.new(decl_s - 1, decl_e - 1),
-        }
-    end
-end
-
----@param line string
----@param line_nr integer
----@return TomlCrate?
-function M.parse_inline_crate(line, line_nr)
-    -- plain version
-    do
-        local pat = [[^%s*()([^%s]+)()%s*=%s*(["'])()([^"']*)()(["']?)%s*$]]
-        local name_s, name, name_e, quote_s, str_s, text, str_e, quote_e = line:match(pat)
-        if name then
-            ---@type TomlCrate
-            return {
-                explicit_name = name,
-                explicit_name_col = Span.new(name_s - 1, name_e - 1),
-                lines = Span.new(line_nr, line_nr + 1),
-                syntax = TomlCrateSyntax.PLAIN,
-                vers = {
-                    text = text,
-                    line = line_nr,
-                    col = Span.new(str_s - 1, str_e - 1),
-                    decl_col = Span.new(0, line:len()),
-                    quote = { s = quote_s, e = quote_e ~= "" and quote_e or nil },
-                }
-            }
-        end
-    end
-
-    -- inline table
-    ---@type TomlCrate
-    local crate = {
-        syntax = TomlCrateSyntax.INLINE_TABLE,
-        lines = Span.new(line_nr, line_nr + 1),
-    }
-    crate.vers = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_VERS_PATTERN)
-    crate.registry = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_REGISTRY_PATTERN)
-    crate.path = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_PATH_PATTERN)
-    crate.git = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_GIT_PATTERN)
-    crate.branch = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_BRANCH_PATTERN)
-    crate.tag = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_TAG_PATTERN)
-    crate.rev = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_REV_PATTERN)
-    crate.pkg = parse_inline_table_str(crate, line, line_nr, M.INLINE_TABLE_PKG_PATTERN)
-    crate.def = parse_inline_table_bool(crate, line, line_nr, M.INLINE_TABLE_DEF_PATTERN)
-    crate.workspace = parse_inline_table_bool(crate, line, line_nr, M.INLINE_TABLE_WORKSPACE_PATTERN)
-    crate.opt = parse_inline_table_bool(crate, line, line_nr, M.INLINE_TABLE_OPT_PATTERN)
-    crate.feat = parse_inline_table_str_array(crate, line, line_nr, M.INLINE_TABLE_FEAT_PATTERN)
-
-    if crate.explicit_name then
-        return crate
-    end
-
-    -- Fallback: Check if it looks like an inline table start "name = {"
-    local pattern = [[^%s*()([^%s]+)()%s*=%s*{]]
-    local name_s, name, name_e = line:match(pattern)
-    if name then
-        crate.explicit_name = name
-        crate.explicit_name_col = Span.new(name_s - 1, name_e - 1)
-        return crate
-    end
-
-    return nil
-end
-
+---Trim a TOML comment off the end of the line.
+---
 ---@param line string
 ---@return string
-function M.trim_comments(line)
+local function trim_comment(line)
     local uncommented = line:match("^([^#]*)#.*$")
     return uncommented or line
 end
 
+---@class Parser
+---The current position of the parser within the buffer `lines`.
+---@field private [1] vim.Pos
+---All lines of the buffer that is being parser. Comments are trimmed off the
+---end of the lines during construction.
+---@field lines string[]
+---
+---Parsing diagnostics.
+---@field diags TomlDiag[]
+---
+---The active dependency section. This is nil if none has been found or there
+---was another section after it.
+---@field current_dep_section TomlSection?
+---Parsed manifest output.
+---@field manifest TomlManifest
+local Parser = {}
+
+---Create a new parser with the buffer and line-array.
+---
 ---@param buf integer
+---@param lines string[]
+---@return Parser
+function Parser.new(buf, lines)
+    ---@type Parser
+    local parser = {
+        vim.pos(buf, 0, 0),
+
+        lines = vim.iter(lines):map(trim_comment):totable(),
+        diags = {},
+        manifest = Manifest.new({
+            sections = {},
+            crates = {},
+            working_crates = {},
+        })
+    }
+    return setmetatable(parser, { __index = Parser })
+end
+
+---Create a parser for the specified buffer.
+---
+---@param buf integer
+---@return Parser
+function Parser.from_buf(buf)
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    return Parser.new(buf, lines)
+end
+
+---Create a parser for reparsing the specified line range.
+---
 ---@param crate TomlCrate
----@return TomlCrate?
-function M.refresh_crate(buf, crate)
-    local _, crates = M.parse_crates(buf)
-    local key = crate:cache_key()
-    for _, c in ipairs(crates) do
-        if c:cache_key() == key then
-            return c
+---@param line_delta integer
+---@return Parser
+function Parser.for_crate(crate, line_delta)
+    local range = crate:lines()
+    range.end_row = range.end_row + line_delta
+
+    ---@type vim.Pos
+    local pos = vim.pos(range.buf, range.start_row, 0)
+    local lines = vim.api.nvim_buf_get_lines(range.buf, 0, -1, false)
+
+    -- Remove other lines, so the parser stops after the crate.
+    for i = range.end_row + 1, #lines do
+        table.remove(lines, i)
+    end
+
+    local parser = Parser.new(range.buf, lines)
+
+    -- Set the section, so crates are being parsed.
+    -- When the crate uses the table syntax, the section will be overwritten.
+    parser.current_dep_section = crate.section
+    parser[1] = pos
+
+    return parser
+end
+
+---Rewind the parser to the specified position.
+---
+---@return vim.Pos
+function Parser:pos()
+    local p = self[1]
+    return vim.pos(p.buf, p.row, p.col)
+end
+
+---Rewind the parser to the specified position.
+---
+---@param pos vim.Pos
+function Parser:rewind(pos)
+    self[1] = pos
+end
+
+---Generate a parsing error.
+---@param range vim.Range
+---@param message string
+function Parser:error(range, message)
+    ---@type TomlDiag
+    local error = {
+        severity = vim.diagnostic.severity.ERROR,
+        range = range,
+        message = message,
+    }
+    table.insert(self.diags, error)
+end
+
+---Generate a parsing warning.
+---@param range vim.Range
+---@param message string
+function Parser:warn(range, message)
+    ---@type TomlDiag
+    local warning = {
+        severity = vim.diagnostic.severity.WARN,
+        range = range,
+        message = message,
+    }
+    table.insert(self.diags, warning)
+end
+
+---Whether the parser is at the end of the file.
+---@return boolean
+function Parser:at_end()
+    if self[1].row >= #self.lines then
+        return true
+    end
+
+    if self[1].row + 1 == #self.lines then
+        return self:remainder() == ""
+    end
+
+    return false
+end
+
+---Advance to the first column of the next line.
+---
+---If the end of the buffer is reached, the parser will be moved to the first
+---non-existing line and will keep on returning only emtpy strings.
+---@return boolean
+function Parser:next_line()
+    local next = self[1].row < #self.lines
+
+    if next then
+        self[1].row = self[1].row + 1
+    end
+    self[1].col = 0
+
+    return next
+end
+
+---Advance the parser within the current line.
+---
+---0-based offset to add to the current position.
+---@param offset integer
+function Parser:advance(offset)
+    self[1].col = self[1].col + offset
+end
+
+---Return the remainder of the current line.
+function Parser:remainder()
+    if self[1].row >= #self.lines then
+        return ""
+    else
+        return self.lines[self[1].row + 1]:sub(self[1].col + 1)
+    end
+end
+
+---Search for a pattern and advance the parser after that pattern, if it is found.
+---
+---The pattern is always anchored with a `^` prefix to the current position.
+---
+---Return piece of text that was matched the pattern.
+---
+---@param pattern string
+---Inverse of the `plain` option of the `string.find` function.
+---@param regex boolean
+---@return string?
+---@return vim.Range?
+function Parser:find(pattern, regex)
+    local remainder = self:remainder()
+    ---@type string
+    local text
+    if regex then
+        local anchored = "^" .. pattern
+        local start_offset, end_offset = remainder:find(anchored)
+        if not start_offset then
+            return nil, nil
+        end
+        assert(start_offset == 1)
+        text = remainder:sub(start_offset, end_offset)
+    else
+        if not vim.startswith(remainder, pattern) then
+            return nil, nil
+        end
+        text = pattern
+    end
+
+    local start_pos = self[1]
+    self:advance(text:len())
+    local end_pos = self[1]
+
+    ---@type vim.Range
+    local range = vim.range(start_pos, end_pos)
+
+    return text, range
+end
+
+---Search for and consume a plain pattern directly after the cursor.
+---
+---@param pattern string
+---@return boolean
+function Parser:eat(pattern)
+    if self:at(pattern) then
+        self:advance(pattern:len())
+        return true
+    else
+        return false
+    end
+end
+
+---Search for a plain pattern directly after the cursor.
+---
+---@param pattern string
+---@return boolean
+function Parser:at(pattern)
+    local remainder = self:remainder()
+    return vim.startswith(remainder, pattern)
+end
+
+---Advance the praser until the next non-whitespace character.
+---
+---Whether to advance the parser until the next line, if no match was found within
+---the current lines.
+---@param advance_lines boolean
+function Parser:skip_whitespace(advance_lines)
+    local remainder = self:remainder()
+    while not self:at_end() do
+        local offset = remainder:find("[^%s]")
+
+        if offset ~= nil then
+            -- Found non-whitespace character.
+            self:advance(offset - 1)
+            return
+        end
+
+        if advance_lines then
+            -- Advance to the next line
+            self:next_line()
+            remainder = self:remainder()
+        else
+            -- Advance to the end of the line
+            self:advance(remainder:len())
+            return
         end
     end
-    return nil
 end
 
----@param crate TomlCrate
----@param feat table<string,any>
----@param line_nr integer
----@param suffix string
----@param closing_bracket_col integer 1-based index of `]`
-local function finish_multiline_feat(crate, feat, line_nr, suffix, closing_bracket_col)
-    feat.end_line = line_nr
-    feat.end_col = closing_bracket_col - 1
-    crate.feat = feat
-    parse_inline_suffix(crate, suffix, line_nr, closing_bracket_col)
-    if crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        crate.lines.e = line_nr + 1
+---@param parser Parser
+---@param type TomlType
+---@param value TomlValue?
+---@return boolean
+local function expect(parser, type, value)
+    if value then
+        if value.type == type then
+            return true
+        else
+            local expected = TYPE_NAMES[type]
+            local actual = TYPE_NAMES[value.type]
+            parser:error(value.literal_range, string.format("expected `%s` found `%s`", expected, actual))
+        end
+    end
+    return false
+end
+
+---The stop-set is a set of characters the parser should stop at, if the string
+---is unclosed. String parsing will never advance past the end of the line.
+---
+---@param parser Parser
+---@param stop_set string?
+---@return TomlString?
+local function parse_string(parser, stop_set)
+    local literal_start = parser:pos()
+
+    local start_quote = parser:find('"', false) or parser:find("'", false)
+    if not start_quote then
+        return nil
+    end
+
+    -- FIXME: This doesn't handle escape sequences and multi-line strings.
+    -- Though for the types of documents we parse, that shouldn't be an issue.
+    local text_start = parser:pos()
+    local text = parser:find("[^" .. start_quote .. "]*", true)
+    local text_end = parser:pos()
+
+    local end_quote = parser:eat(start_quote) and start_quote or nil
+    if not end_quote then
+        if stop_set then
+            -- If the end quote wasn't found, and a stop-set is provided,
+            -- search for a stop-set character.
+            parser:rewind(text_start)
+            text = parser:find("[^" .. stop_set .. "]*", true)
+            text_end = parser:pos()
+        end
+
+        ---@type vim.Range
+        local error_range = vim.range(literal_start, parser:pos())
+        parser:error(error_range, "unclosed string")
+    end
+
+    if text == nil then
+        return nil
+    end
+
+    local literal_end = parser:pos()
+
+    ---@type TomlString
+    return {
+        literal_range = vim.range(literal_start, literal_end),
+        type = Type.STRING,
+        text_range = vim.range(text_start, text_end),
+        text = text,
+        quote = { s = start_quote, e = end_quote },
+    }
+end
+
+---@param parser Parser
+---@param string_stop_set string?
+---@return TomlValue?
+local function parse_value(parser, string_stop_set)
+    local literal_start = parser:pos()
+
+    ---@return vim.Range
+    local function literal_range()
+        return vim.range(literal_start, parser:pos())
+    end
+
+    if parser:at('"') or parser:at("'") then
+        return parse_string(parser, string_stop_set)
+    elseif parser:at("[") then
+        return M.parse_array(parser)
+    elseif parser:at("{") then
+        return M.parse_inline_table(parser)
+    elseif parser:at("t") then
+        -- boolean
+        local literal = parser:find("tr?u?e?", true)
+        if literal ~= "true" then
+            parser:error(literal_range(), "invalid boolean, expected `true`")
+        end
+
+        ---@type TomlBool
+        return {
+            literal_range = literal_range(),
+            type = Type.BOOL,
+            value = true,
+        }
+    elseif parser:at("f") then
+        -- boolean
+        local literal = parser:find("fa?l?s?e?", true)
+        if literal ~= "false" then
+            parser:error(literal_range(), "invalid boolean, expected `false`")
+        end
+
+        ---@type TomlBool
+        return {
+            literal_range = literal_range(),
+            type = Type.BOOL,
+            value = false
+        }
+    elseif parser:find("[0-9]+", true) then
+        -- int or float
+        local type = Type.INT
+        if parser:eat(".") then
+            parser:find("[0-9]+", true)
+            type = Type.FLOAT
+        end
+        if parser:eat("e") or parser:eat("E") then
+            local _sign = parser:eat("-") or parser:eat("+")
+            parser:find("[0-9]+", true)
+            type = Type.FLOAT
+        end
+
+        return {
+            literal_range = literal_range(),
+            type = type,
+        }
     end
 end
 
+---Parse either a bare or a quoted (string) key.
+---@param parser Parser
+---@param string_stop_set string
+---@return TomlKey?
+local function parse_key(parser, string_stop_set)
+    local key, key_range = parser:find("[a-zA-Z0-9_%-]+", true)
+    if key and key_range then
+        ---@type TomlKey
+        return {
+            literal_range = key_range,
+            text_range = key_range,
+            text = key,
+            quote = nil,
+        }
+    end
+
+    --- If the string is unclosed, stop at:
+    --- - periods: separating keys
+    --- - equal signs: before a following value
+    --- - right brackets: at the end of a table header
+    local string = parse_string(parser, string_stop_set)
+    if string then
+        if string.quote.s:len() > 1 then
+            parser:error(string.literal_range, "multi-line strings cannot be used as TOML keys")
+        end
+
+        ---@type TomlKey
+        return {
+            literal_range = string.literal_range,
+            text_range = string.text_range,
+            text = string.text,
+            quote = string.quote,
+        }
+    end
+end
+
+---@param parser Parser
+---@return TomlArray?
+function M.parse_array(parser)
+    local literal_start = parser:pos()
+    if not parser:eat("[") then
+        return nil
+    end
+
+    local items_start = parser:pos()
+
+    ---@type TomlItem[]
+    local items = {}
+    local decor_start = parser:pos()
+    while not parser:at_end() do
+        parser:skip_whitespace(true)
+        local range_start = parser:pos()
+
+        -- Never advance past commas, when parsing crate features.
+        local value = parse_value(parser, ",%]%}")
+
+        local range_end = parser:pos()
+        parser:skip_whitespace(true)
+        local decor_end = parser:pos()
+
+        local comma = parser:eat(",")
+
+        if not value then
+            ---@type vim.Range
+            local error_range = vim.range(decor_start, parser:pos())
+            parser:error(error_range, "expected value")
+        end
+
+        ---@type TomlItem
+        local item = {
+            range = vim.range(range_start, range_end),
+            decor = vim.range(decor_start, decor_end),
+            value = value,
+            comma = comma,
+        }
+
+        -- Set decor_start for the next item, before skipping whitespace.
+        decor_start = parser:pos()
+
+        parser:skip_whitespace(true)
+
+        if parser:at("]") then
+            if value or comma then
+                table.insert(items, item)
+            end
+            break
+        end
+
+        if not comma then
+            parser:error(vim.range(parser:pos(), parser:pos()), "missing comma")
+
+            -- If both the value *and* the following comma are missing, there is
+            -- a more fundamental parsing issue.
+            if not value then
+                break
+            end
+        end
+
+        table.insert(items, item)
+    end
+
+    local items_end = parser:pos()
+    local unclosed = not parser:eat("]")
+    if unclosed then
+        -- Rewind parser to the end of the last valid item.
+        local last = items[#items]
+        local range_end = last and util.range_end(last.range) or items_start
+        parser:rewind(range_end)
+        items_end = range_end
+
+        ---@type vim.Range
+        local error_range = vim.range(literal_start, parser:pos())
+        parser:error(error_range, "unclosed array")
+    end
+
+    local range_end = parser:pos()
+
+    ---@type TomlArray
+    return {
+        literal_range = vim.range(literal_start, range_end),
+        type = Type.ARRAY,
+        items = items,
+        items_range = vim.range(items_start, items_end),
+        unclosed = unclosed,
+    }
+end
+
+---@param parser Parser
+---@return TomlInlineTable?
+function M.parse_inline_table(parser)
+    local literal_start = parser:pos()
+    if not parser:eat("{") then
+        return nil
+    end
+
+    local entries_start = parser:pos()
+
+    ---@type TomlEntry[]
+    local entries = {}
+    local decor_start = parser:pos()
+    while not parser:at_end() do
+        parser:skip_whitespace(true)
+
+        local range_start = parser:pos()
+        local entry = M.parse_entry(parser, decor_start, "%,%]%}")
+        local range_end = parser:pos()
+
+        parser:skip_whitespace(true)
+
+        local decor_end = parser:pos()
+
+        local comma = parser:eat(",")
+
+        if not entry then
+            ---@type vim.Range
+            local error_range = vim.range(decor_start, parser:pos())
+            parser:error(error_range, "expected entry")
+
+            -- Create entry, in case a comma was found
+            entry = {
+                decor = vim.range(decor_start, decor_end),
+                range = vim.range(range_start, range_end),
+                comma = comma,
+            }
+        else
+            entry.decor.end_row = decor_end.row
+            entry.decor.end_col = decor_end.col
+            entry.comma = comma
+        end
+
+        -- Set decor_start for the next item, before skipping whitespace.
+        decor_start = parser:pos()
+
+        parser:skip_whitespace(true)
+
+        if parser:at("}") then
+            if entry.key or entry.value or entry.comma then
+                table.insert(entries, entry)
+            end
+            break
+        end
+
+        if not comma then
+            parser:error(vim.range(parser:pos(), parser:pos()), "missing comma")
+
+            -- If both the entry *and* the following comma are missing, there is
+            -- a more fundamental parsing issue.
+            if not entry.key and not entry.value then
+                break
+            end
+        end
+
+        table.insert(entries, entry)
+    end
+
+    local entries_end = parser:pos()
+    local unclosed = not parser:eat("}")
+    if unclosed then
+        -- Rewind parser to the end of the last valid item.
+        local last = entries[#entries]
+        local range_end = last and util.range_end(last.range) or entries_start
+        parser:rewind(range_end)
+        entries_end = range_end
+
+        ---@type vim.Range
+        local error_range = vim.range(literal_start, parser:pos())
+        parser:error(error_range, "unclosed inline-table")
+    end
+
+    local range_end = parser:pos()
+
+    ---@type TomlInlineTable
+    return {
+        literal_range = vim.range(literal_start, range_end),
+        type = Type.INLINE_TABLE,
+        entries = entries,
+        entries_range = vim.range(entries_start, entries_end),
+        unclosed = unclosed,
+    }
+end
+
+---Parses a key-value pair.
+---
+---This doesn't advance the parser to the next line, unless the value itself
+---spans multiple lines. Even then, the parser is left immediately after it.
+---
+---@param parser Parser
+---@param decor_start vim.Pos
+---@param string_stop_set string?
+---@return TomlEntry?
+function M.parse_entry(parser, decor_start, string_stop_set)
+    local range_start = parser:pos()
+
+    local key = parse_key(parser, (string_stop_set or "") .. "%.=")
+    if not key then
+        -- Allow missing keys, if there is an equals sign.
+        if not parser:at("=") then
+            return
+        end
+
+        parser:error(vim.range(decor_start, range_start), "missing key before `=`")
+    end
+
+    -- NOTE: Consider supporting dotted keys here.
+    -- Lookup in two steps: 1. by section key 2. by name
+    --
+    -- Keys of crates could then occur anywhere in the section, with other
+    -- crates being interspersed. Edits become significantly more complicated.
+    --
+    -- A first step could be to add parsing suport, and just bail on any
+    -- more complex edits.
+
+    local key_end = parser:pos()
+
+    parser:skip_whitespace(false)
+
+    local eq_start = parser:pos()
+    if not parser:eat("=") then
+        ---@type vim.Range
+        local error_range = vim.range(key_end, parser:pos())
+        parser:error(error_range, "expected `=`")
+    end
+    local eq_end = parser:pos()
+
+    parser:skip_whitespace(false)
+
+    local value = parse_value(parser, string_stop_set)
+    if not value then
+        ---@type vim.Range
+        local error_range = vim.range(eq_end, parser:pos())
+        parser:error(error_range, "expected value")
+    end
+
+    local range_end = parser:pos()
+
+    parser:skip_whitespace(false)
+
+    local decor_end = parser:pos()
+
+    ---@type TomlEntry
+    return {
+        range = vim.range(range_start, range_end),
+        decor = vim.range(decor_start, decor_end),
+        key = key,
+        eq = vim.range(eq_start, eq_end),
+        value = value,
+        comma = false,
+    }
+end
+
+---@param parser Parser
+---@param entry TomlEntry
+---@return TomlEntryStringArray?
+local function expect_entry_array(parser, entry)
+    if entry.value and expect(parser, Type.ARRAY, entry.value) then
+        ---@cast entry TomlEntryStringArray
+        return entry
+    end
+end
+
+---@param parser Parser
+---@param entry TomlEntry
+---@return TomlEntryString?
+local function expect_entry_string(parser, entry)
+    if entry.value and expect(parser, Type.STRING, entry.value) then
+        ---@cast entry TomlEntryString
+        return entry
+    end
+end
+
+---@param parser Parser
+---@param entry TomlEntry
+---@return TomlEntryBool?
+local function expect_entry_bool(parser, entry)
+    if entry.value and expect(parser, Type.BOOL, entry.value) then
+        ---@cast entry TomlEntryBool
+        return entry
+    end
+end
+
+---Insert an entry into the crate struct
+---
+---@param parser Parser
 ---@param crate TomlCrate
----@param feat table<string,any>
----@param feat_lines string[]
-local function apply_unclosed_feat(crate, feat, feat_lines)
-    if not crate or not feat or not feat_lines then
+---@param entry TomlEntry
+local function insert_crate_entry(parser, crate, entry)
+    if entry.key == nil then
         return
     end
-    feat.text = table.concat(feat_lines, "\n")
-    feat.end_line = feat.line + #feat_lines - 1
-    feat.end_col = #(feat_lines[#feat_lines] or "")
-    crate.feat = feat
-    if crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        crate.lines.e = feat.end_line + 1
+    local key = entry.key.text
+
+    table.insert(crate.entries, entry)
+
+    -- string array
+    if key == "features" then
+        local feat = expect_entry_array(parser, entry)
+        if feat then
+            ---@type table<string, integer>
+            local by_name = {}
+            for i, f in ipairs(feat.value.items) do
+                if expect(parser, Type.STRING, f.value) then
+                    ---@cast f TomlFeature
+                    by_name[f.value.text] = i
+                end
+            end
+
+            ---@cast feat TomlCrateFeat
+            feat.by_name = by_name
+        end
+        crate.feat = feat
+
+        -- string
+    elseif key == "version" then
+        local vers = expect_entry_string(parser, entry)
+        if vers then
+            ---@cast vers TomlCrateVers
+            vers.reqs = semver.parse_requirements(vers.value.text)
+        end
+        crate.vers = vers
+    elseif key == "registry" then
+        crate.registry = expect_entry_string(parser, entry)
+    elseif key == "path" then
+        crate.path = expect_entry_string(parser, entry)
+    elseif key == "git" then
+        crate.git = expect_entry_string(parser, entry)
+    elseif key == "branch" then
+        crate.branch = expect_entry_string(parser, entry)
+    elseif key == "tag" then
+        crate.tag = expect_entry_string(parser, entry)
+    elseif key == "rev" then
+        crate.rev = expect_entry_string(parser, entry)
+    elseif key == "package" then
+        crate.pkg = expect_entry_string(parser, entry)
+
+        -- boolean
+    elseif key == "workspace" then
+        local workspace = expect_entry_bool(parser, entry)
+        if workspace and workspace.value.value ~= true then
+            parser:error(workspace.value.literal_range, "`workspace` cannot be `false`")
+        end
+        crate.workspace = workspace
+    elseif key == "optional" then
+        local opt = expect_entry_bool(parser, entry)
+        if opt and opt.value.value ~= true then
+            parser:warn(opt.value.literal_range, "`optional` with value `false` has no effect")
+        end
+        crate.opt = opt
+    elseif key == "default_features" or key == "default-features" then
+        if key == "default_features" then
+            -- TODO: check package version.
+            parser:warn(
+                entry.key.literal_range,
+                "`default_features` is deprecated, use `default-features` with a `-` instead"
+            )
+        end
+
+        local def = expect_entry_bool(parser, entry)
+        if def and def.value.value ~= false then
+            parser:warn(def.value.literal_range, "`default-features` with value `true` has no effect")
+        end
+        crate.def = def
     end
 end
 
+---@param parser Parser
+---@param crate TomlCrate
+local function finish_crate(parser, crate)
+    if crate.workspace then
+        crate.dep_kind = DepKind.WORKSPACE
+    elseif crate.path then
+        crate.dep_kind = DepKind.PATH
+    elseif crate.git then
+        crate.dep_kind = DepKind.GIT
+    end
+
+    table.insert(parser.manifest.crates, crate)
+end
+
+---@param parser Parser
+---@param section TomlSection
+local function parse_crate(parser, section)
+    local decor_start = parser:pos()
+    decor_start.col = 0
+
+    local entry = M.parse_entry(parser, decor_start)
+    if not entry or not entry.key then
+        return
+    end
+
+    local value = entry.value
+    if not value then
+        -- Store workign crate, to provide completion.
+        ---@type WorkingCrate
+        local working = {
+            name = entry.key,
+            eq = entry.eq,
+        }
+        table.insert(parser.manifest.working_crates, working)
+        return
+    end
+
+    ---@type TomlCrate
+    local crate = Crate.new({
+        explicit_name = entry.key,
+        range = entry.range,
+        syntax = CrateSyntax.PLAIN,
+        section = section,
+        dep_kind = DepKind.REGISTRY,
+        entries = {},
+    })
+
+    if value.type == Type.STRING then
+        ---@cast value TomlString
+        crate.syntax = CrateSyntax.PLAIN
+
+        ---@type TomlCrateVers
+        local vers = {
+            range = value.literal_range,
+            decor = value.literal_range,
+            value = value,
+            reqs = semver.parse_requirements(value.text),
+            comma = false
+        }
+        insert_crate_entry(parser, crate, vers)
+    elseif value.type == Type.INLINE_TABLE then
+        ---@cast value TomlInlineTable
+        crate.syntax = CrateSyntax.INLINE_TABLE
+
+        for _, entry in ipairs(value.entries) do
+            insert_crate_entry(parser, crate, entry)
+        end
+    else
+        local actual = TYPE_NAMES[value.type]
+        parser:error(
+            value.literal_range,
+            string.format("expected crate specification, found `%s`", actual)
+        )
+
+        return
+    end
+
+    finish_crate(parser, crate)
+end
+
+---Parses assignments of a dependency that is specified as a full TOML table.
+---@param parser Parser
+---@param section TomlSection
+local function parse_crate_section(parser, section)
+    local crate = Crate.new({
+        explicit_name = assert(section.name),
+        range = section.header_range,
+        syntax = CrateSyntax.TABLE,
+        section = section,
+        dep_kind = DepKind.REGISTRY,
+        entries = {},
+    })
+
+    while not parser:at_end() do
+        local decor_start = parser:pos()
+        parser:skip_whitespace(false)
+
+        if parser:at("[") then
+            break
+        end
+
+        local entry = M.parse_entry(parser, decor_start)
+        if entry then
+            insert_crate_entry(parser, crate, entry)
+        end
+        parser:next_line()
+    end
+
+    local last = crate.entries[#crate.entries]
+    if last then
+        crate.range.end_row = last.range.end_row
+        crate.range.end_col = last.range.end_col
+    end
+
+    finish_crate(parser, crate)
+end
+
+---Parse the next dot separated key.
+---If there is no dot, simply return nil.
+---If there is a dot, expect a key, otherwise generate a missing key error.
+---@param parser Parser
+---@param message string?
+---@return TomlKey?
+local function next_key(parser, message)
+    message = message or "invalid table header, missing key"
+
+    parser:skip_whitespace(false)
+
+    local before_dot = parser:pos()
+    if not parser:eat(".") then
+        return nil
+    end
+
+    parser:skip_whitespace(false)
+
+    local key = parse_key(parser, "%.%]")
+    if not key then
+        ---@type vim.Range
+        local error_range = vim.range(before_dot, parser:pos())
+        parser:error(error_range, message)
+        return
+    end
+
+    return key
+end
+
+---@param parser Parser
+---@return TomlSection?
+local function parse_section(parser)
+    local header_start = parser:pos()
+    assert(parser:eat("["))
+
+    parser.current_dep_section = nil
+
+    parser:skip_whitespace(false)
+
+    -- Return if this is an array of tables.
+    if parser:at("[") then
+        return
+    end
+
+    local key = parse_key(parser, "%.%]")
+    if not key then
+        ---@type vim.Range
+        local error_range = vim.range(header_start, parser:pos())
+        parser:error(error_range, "invalid table header, missing key")
+        return
+    end
+
+    ---@type boolean
+    local workspace = false
+    if key.text == "workspace" then
+        workspace = true
+
+        key = next_key(parser)
+        if not key then return end
+    end
+
+    ---@type TomlKey?
+    local target
+    if key.text == "target" then
+        parser:skip_whitespace(false)
+
+        target = next_key(parser, "expected target config")
+        if not target then return end
+
+        key = next_key(parser)
+        if not key then return end
+    end
+
+    local deps = key
+    ---@type TomlSectionKind
+    local kind
+    if deps.text == "dev-dependencies" then
+        kind = SectionKind.DEV
+    elseif deps.text == "build-dependencies" then
+        kind = SectionKind.BUILD
+    elseif deps.text == "dependencies" then
+        kind = SectionKind.DEFAULT
+    else
+        return
+    end
+
+    local name = next_key(parser, "expected crate name")
+
+    while true do
+        local unexpected = next_key(parser)
+        if unexpected then
+            parser:error(unexpected.literal_range, "unexpected key")
+        else
+            break
+        end
+    end
+
+    if not parser:eat("]") then
+        ---@type vim.Range
+        local error_range = vim.range(header_start, parser:pos())
+        parser:error(error_range, "unclosed table header")
+    end
+
+    local header_end = parser:pos()
+
+    local invalid = false
+    if workspace then
+        if target then
+            parser:error(target.literal_range, "workspace cannot specify target specific dependencies")
+            invalid = true
+        elseif kind ~= SectionKind.DEFAULT then
+            parser:error(
+                deps.literal_range,
+                string.format("workspace cannot specify `%s`", deps.text)
+            )
+            invalid = true
+        end
+    end
+
+
+    local section = Section.new({
+        header_range = vim.range(header_start, header_end),
+        last_line = header_end.row,
+        last_decor_line = header_end.row,
+
+        target = target,
+        workspace = workspace,
+        kind = kind,
+
+        invalid = invalid,
+
+        name = name,
+    })
+
+    parser.current_dep_section = section
+    table.insert(parser.manifest.sections, section)
+
+    if section.name then
+        parser:next_line()
+        parse_crate_section(parser, section)
+    else
+        parser:next_line()
+    end
+
+    return section
+end
+
+---@param parser Parser
+---@return TomlManifest
+---@return TomlDiag[]
+local function parse_root(parser)
+    while not parser:at_end() do
+        parser:skip_whitespace(false)
+
+        if parser:at("[") then
+            local section = parse_section(parser)
+            if not section then
+                parser:next_line()
+            end
+        else
+            local section = parser.current_dep_section
+            if section then
+                parse_crate(parser, section)
+            end
+            parser:next_line()
+        end
+    end
+
+    return parser.manifest, parser.diags
+end
+
 ---@param buf integer
----@return TomlSection[]
----@return TomlCrate[]
----@return WorkingCrate[]
-function M.parse_crates(buf)
-    ---@type string[]
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+---@return TomlManifest
+---@return TomlDiag[]
+function M.parse_manifest(buf)
+    local parser = Parser.from_buf(buf)
+    return parse_root(parser)
+end
 
-    local sections = {}
-    local crates = {}
-
-    ---@type TomlSection?
-    local dep_section
-    ---@type TomlCrate?
-    local dep_section_crate
-    ---@type WorkingCrate[]
-    local working_crates = {}
-    ---@type table<string,any>?
-    local multiline_feat
-    ---@type string[]?
-    local multiline_feat_lines
-
-    for i, line in ipairs(lines) do
-        line = M.trim_comments(line)
-        local line_nr = i - 1
-
-        ---@type string, string
-        local section_start, section_text, section_end = line:match("^%s*()%[(.-)()%s*$")
-        local handled = false
-        if section_text then
-            if dep_section then
-                dep_section.lines.e = line_nr
-
-                if dep_section_crate and dep_section_crate.syntax == TomlCrateSyntax.TABLE then
-                    apply_unclosed_feat(dep_section_crate, multiline_feat, multiline_feat_lines)
-                    dep_section_crate.lines = dep_section.lines
-                    table.insert(crates, Crate.new(dep_section_crate))
-                elseif dep_section_crate and dep_section_crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-                    apply_unclosed_feat(dep_section_crate, multiline_feat, multiline_feat_lines)
-                    table.insert(crates, Crate.new(dep_section_crate))
-                end
-            end
-
-            local header_col = Span.new(section_start - 1, section_end - 1)
-            if section_text and section_text:sub(-1) == "]" then
-                section_text = section_text:sub(1, -2)
-            end
-
-            dep_section = M.parse_section(section_text, line_nr, header_col)
-            dep_section_crate = nil
-            multiline_feat = nil
-            multiline_feat_lines = nil
-            if dep_section then
-                table.insert(sections, dep_section)
-            end
-            handled = true
-        elseif multiline_feat then
-            -- Keep leading whitespace so feature columns match the buffer line.
-            local content_before_close, suffix = line:match("^([^%]]*)%](.*)$")
-            if content_before_close then
-                table.insert(multiline_feat_lines, content_before_close)
-                multiline_feat.text = table.concat(multiline_feat_lines, "\n")
-                local closing_bracket_col = line:find("]", 1, true)
-
-                if not dep_section_crate then
-                    dep_section_crate = {
-                        explicit_name = dep_section.name,
-                        explicit_name_col = dep_section.name_col,
-                        section = dep_section,
-                        syntax = TomlCrateSyntax.TABLE,
-                    }
-                end
-
-                finish_multiline_feat(
-                    dep_section_crate,
-                    multiline_feat,
-                    line_nr,
-                    suffix or "",
-                    closing_bracket_col
-                )
-                multiline_feat = nil
-                multiline_feat_lines = nil
-
-                if dep_section_crate.syntax ~= TomlCrateSyntax.TABLE then
-                    table.insert(crates, Crate.new(dep_section_crate))
-                    dep_section_crate = nil
-                end
-                handled = true
-            elseif looks_like_assignment(line) then
-                apply_unclosed_feat(dep_section_crate, multiline_feat, multiline_feat_lines)
-                multiline_feat = nil
-                multiline_feat_lines = nil
-                if dep_section_crate and dep_section_crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-                    table.insert(crates, Crate.new(dep_section_crate))
-                    dep_section_crate = nil
-                end
-            else
-                table.insert(multiline_feat_lines, line)
-                handled = true
-            end
-        end
-
-        if not handled and dep_section and dep_section.name then
-            ---@class EmptyCrate: TomlCrate
-            local empty_crate = {
-                explicit_name = dep_section.name,
-                explicit_name_col = dep_section.name_col,
-                section = dep_section,
-                syntax = TomlCrateSyntax.TABLE,
-            }
-
-            local vers = M.parse_crate_table_str(line, line_nr, M.TABLE_VERS_PATTERN)
-            if vers then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.vers = vers
-            end
-            local registry = M.parse_crate_table_str(line, line_nr, M.TABLE_REGISTRY_PATTERN)
-            if registry then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.registry = registry
-            end
-
-            local path = M.parse_crate_table_str(line, line_nr, M.TABLE_PATH_PATTERN)
-            if path then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.path = path
-            end
-
-            local git = M.parse_crate_table_str(line, line_nr, M.TABLE_GIT_PATTERN)
-            if git then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.git = git
-            end
-            local branch = M.parse_crate_table_str(line, line_nr, M.TABLE_BRANCH_PATTERN)
-            if branch then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.branch = branch
-            end
-            local tag = M.parse_crate_table_str(line, line_nr, M.TABLE_TAG_PATTERN)
-            if tag then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.tag = tag
-            end
-            local rev = M.parse_crate_table_str(line, line_nr, M.TABLE_REV_PATTERN)
-            if rev then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.rev = rev
-            end
-            local pkg = M.parse_crate_table_str(line, line_nr, M.TABLE_PKG_PATTERN)
-            if pkg then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.pkg = pkg
-            end
-            local def = M.parse_crate_table_bool(line, line_nr, M.TABLE_DEF_PATTERN)
-            if def then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.def = def
-            end
-            local workspace = M.parse_crate_table_bool(line, line_nr, M.TABLE_WORKSPACE_PATTERN)
-            if workspace then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.workspace = workspace
-            end
-            local opt = M.parse_crate_table_bool(line, line_nr, M.TABLE_OPT_PATTERN)
-            if opt then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.opt = opt
-            end
-
-            local feat = M.parse_crate_table_str_array(line, line_nr, M.TABLE_FEAT_PATTERN)
-            if feat then
-                dep_section_crate = dep_section_crate or empty_crate
-                dep_section_crate.feat = feat
-            else
-                local array_s, initial_content, decl_s = check_multiline_array_start(line, "features")
-                if array_s then
-                    dep_section_crate = dep_section_crate or empty_crate
-                    multiline_feat_lines = { initial_content }
-                    multiline_feat = {
-                        text = "",
-                        line = line_nr,
-                        col = Span.new(array_s - 1, line:len()),
-                        decl_col = Span.new((decl_s or 1) - 1, line:len()),
-                    }
-                end
-            end
-        elseif not handled and dep_section then
-            local crate = M.parse_inline_crate(line, line_nr)
-            if crate then
-                crate.section = dep_section
-
-                if not crate.feat then
-                    local array_s, initial_content, decl_s = check_multiline_array_start(line, "features")
-                    if array_s then
-                        multiline_feat_lines = { initial_content }
-                        multiline_feat = {
-                            text = "",
-                            line = line_nr,
-                            col = Span.new(array_s - 1, line:len()),
-                            decl_col = Span.new((decl_s or 1) - 1, line:len()),
-                        }
-                        dep_section_crate = crate
-                    else
-                        table.insert(crates, Crate.new(crate))
-                    end
-                else
-                    table.insert(crates, Crate.new(crate))
-                end
-            else
-                local name_s, name, name_e = line:match [[^%s*()([^%s]+)()%s*$]]
-                if name_s and name and name_e then
-                    table.insert(working_crates, {
-                        name = name,
-                        line = line_nr,
-                        col = Span.new(name_s - 1, name_e - 1),
-                    })
-                end
-            end
-        end
-    end
-
-    if dep_section then
-        dep_section.lines.e = #lines
-
-        if dep_section_crate and dep_section_crate.syntax == TomlCrateSyntax.TABLE then
-            apply_unclosed_feat(dep_section_crate, multiline_feat, multiline_feat_lines)
-            dep_section_crate.lines = dep_section.lines
-            table.insert(crates, Crate.new(dep_section_crate))
-        elseif dep_section_crate and dep_section_crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-            apply_unclosed_feat(dep_section_crate, multiline_feat, multiline_feat_lines)
-            table.insert(crates, Crate.new(dep_section_crate))
-        end
-    end
-
-    return sections, crates, working_crates
+---@param crate TomlCrate
+---The line range delta that happened during the edit
+---@param line_delta integer
+---@return TomlCrate?
+function M.reparse_crate(crate, line_delta)
+    local parser = Parser.for_crate(crate, line_delta)
+    local manifest = parse_root(parser)
+    return manifest.crates[1]
 end
 
 return M

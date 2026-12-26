@@ -16,6 +16,7 @@ local M = {
 
 ---@type fun(crate_name: string)
 M.load_crate = async.wrap(function(crate_name)
+    -- PERF: Do all debounced state updates layer the ui updates?
     local crate, cancelled = api.fetch_crate(crate_name)
     local versions = crate and crate.versions
     if cancelled then
@@ -27,6 +28,7 @@ M.load_crate = async.wrap(function(crate_name)
         state.api_cache[crate.name] = crate
     end
 
+    -- PERF: add lookup table from normalized package name to `TomlCrate`
     for buf, cache in pairs(state.buf_cache) do
         -- update crate in all dependency sections
         for k, c in pairs(cache.crates) do
@@ -37,13 +39,13 @@ M.load_crate = async.wrap(function(crate_name)
                 goto continue
             end
 
-            if c:package() == crate_name and vim.api.nvim_buf_is_loaded(buf) then
+            if c:package().text == crate_name and vim.api.nvim_buf_is_loaded(buf) then
                 local c_diagnostics = {}
                 local info = diagnostic.process_api_crate(c, crate, c_diagnostics)
                 cache.info[k] = info
                 vim.list_extend(cache.diagnostics, c_diagnostics)
 
-                ui.display_crate_info(buf, { info })
+                ui.display_crate_info({ info })
                 ui.display_diagnostics(buf, {}, c_diagnostics)
             end
 
@@ -62,14 +64,14 @@ local function update(buf, reload)
         api.cancel_jobs()
     end
 
-    local sections, crates, working_crates = toml.parse_crates(buf)
-    local crate_cache, diagnostics = diagnostic.process_crates(sections, crates)
+    local manifest, diags = toml.parse_manifest(buf)
+    local crate_cache, diagnostics = diagnostic.process_manifest(manifest, diags)
     ---@type BufCache
     local cache = {
         crates = crate_cache,
         info = {},
         diagnostics = diagnostics,
-        working_crates = working_crates,
+        working_crates = manifest.working_crates,
     }
     state.buf_cache[buf] = cache
 
@@ -84,7 +86,7 @@ local function update(buf, reload)
             goto continue
         end
 
-        local api_crate = state.api_cache[c:package()]
+        local api_crate = state.api_cache[c:package().text]
         if not reload and api_crate then
             local info = diagnostic.process_api_crate(c, api_crate, custom_diagnostics)
             cache.info[k] = info
@@ -95,14 +97,14 @@ local function update(buf, reload)
                 table.insert(crates_loading, c)
             end
 
-            M.load_crate(c:package())
+            M.load_crate(c:package().text)
         end
 
         ::continue::
     end
 
     ui.clear(buf)
-    ui.display_crate_info(buf, crates_info)
+    ui.display_crate_info(crates_info)
     ui.display_loading(buf, crates_loading)
     ui.display_diagnostics(buf, diagnostics, custom_diagnostics)
 
