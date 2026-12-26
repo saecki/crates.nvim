@@ -1,13 +1,51 @@
 local semver = require("crates.semver")
 local state = require("crates.state")
 local toml = require("crates.toml")
-local TomlCrateSyntax = toml.TomlCrateSyntax
+local TomlCrateSyntax = toml.CrateSyntax
 local types = require("crates.types")
 local Cond = types.Cond
-local Span = types.Span
+local LineRange = types.LineRange
 local SemVer = types.SemVer
+local util = require("crates.util")
 
 local M = {}
+
+---@param range vim.Range
+---@return string[]
+function M.get_range(range)
+    return vim.api.nvim_buf_get_text(
+        range.buf,
+        range.start_row,
+        range.start_col,
+        range.end_row,
+        range.end_col
+    )
+end
+
+---@param lines LineRange
+---@param replacement string[]
+function M.replace_lines(lines, replacement)
+    vim.api.nvim_buf_set_lines(
+        lines.buf,
+        lines.start_row,
+        lines.end_row,
+        true,
+        replacement
+    )
+end
+
+---@param range vim.Range
+---@param replacement string|string[]
+function M.replace_range(range, replacement)
+    vim.api.nvim_buf_set_text(
+        range.buf,
+        range.start_row,
+        range.start_col,
+        range.end_row,
+        range.end_col,
+        replacement
+    )
+end
 
 ---@alias TomlCrateEntryKey =
 --- | "workspace"
@@ -23,7 +61,8 @@ local M = {}
 --- | "feat"
 --- | "opt"
 
-local default_key_order = {
+---@type TomlCrateEntryKey[]
+local DEFAULT_KEY_ORDER = {
     "workspace",
     "vers",
     "registry",
@@ -38,119 +77,64 @@ local default_key_order = {
     "opt",
 }
 
----@param a_line integer
----@param a_col integer
----@param b_line integer
----@param b_col integer
----@return boolean
-local function pos_before(a_line, a_col, b_line, b_col)
-    return a_line < b_line or (a_line == b_line and a_col < b_col)
-end
-
----@param text string
----@param col integer
----@return integer
-local function skip_comma_space(text, col)
-    local i = col + 1
-    if text:sub(i, i) == "," then
-        i = i + 1
-        while text:sub(i, i) == " " do
-            i = i + 1
-        end
-        return i - 1
-    end
-    return col
-end
-
----Exclusive end of a value (`]` for a multiline array, after the closing quote otherwise).
----@param entry TomlCrateEntry
----@return integer, integer
-local function entry_end_pos(entry)
-    if entry.end_col then
-        return entry.end_line or entry.line, entry.end_col + 1
-    end
-    local col = entry.col.e
-    ---@cast entry TomlCrateString
-    if entry.quote and entry.quote.e then
-        col = col + 1
-    end
-    return entry.line, col
-end
-
----Declaration span: start of the key through exclusive end of the value.
----@param entry TomlCrateEntry
----@return integer, integer, integer, integer
-local function entry_decl_span(entry)
-    local end_line, end_col = entry_end_pos(entry)
-    if entry.end_line and entry.end_line ~= entry.line then
-        return entry.line, entry.decl_col.s, end_line, end_col
-    end
-    return entry.line, entry.decl_col.s, entry.line, entry.decl_col.e
-end
-
----Returns the buffer position at which to insert `key`, and whether another key precedes it.
+---Returns the buffer position at which the `key` should be inserted and whether
+---another key precedes it.
+---
 ---Requires that `key` is missing and that at least one other key is present.
+---
 ---@param crate TomlCrate
 ---@param key TomlCrateEntryKey
----@return integer, integer, boolean
-function M.insert_pos(crate, key)
-    local ins_line = crate.lines.s
-    local ins_col = 0
-    local found_prev = false
+---@return vim.Range, boolean
+function M.inline_table_insert_pos(crate, key)
+    -- TODO: Use `Crate.entries`.
+    ---@type vim.Pos?
+    local ins_pos = nil
     local before = true
-    for _, k in ipairs(default_key_order) do
+    for _, k in ipairs(DEFAULT_KEY_ORDER) do
         if key == k then
-            if found_prev then
-                return ins_line, ins_col, true
+            if ins_pos then
+                return vim.range(ins_pos, ins_pos), true
             end
 
             before = false
             goto continue
         end
 
-        ---@type TomlCrateEntry
+        ---@type TomlEntry
         local entry = crate[k]
         if entry then
             if before then
-                ins_line, ins_col = entry_end_pos(entry)
-                found_prev = true
+                ins_pos = util.range_end(entry.range)
             else
-                return entry.line, entry.decl_col.s, false
+                local pos = util.range_start(entry.range)
+                return vim.range(pos, pos), false
             end
         end
 
         ::continue::
     end
 
-    if found_prev then
-        return ins_line, ins_col, true
+    if ins_pos then
+        return vim.range(ins_pos, ins_pos), true
     end
 
     error("no other keys present")
 end
 
----Returns the column at which to insert the key and whether there is another key before that.
----Requires that the key to insert isn't present in the crate,
----and that at least one other key is present
+---Returns the line at which the `key` should be inserted.
+---
+---Requires that `key` is missing.
+---
 ---@param crate TomlCrate
 ---@param key TomlCrateEntryKey
----@return integer, boolean
-function M.col_to_insert(crate, key)
-    local _, col, before = M.insert_pos(crate, key)
-    return col, before
-end
-
----Returns the line at which to insert the key
----Requires that the key to insert isn't present in the crate
----@param crate TomlCrate
----@param key TomlCrateEntryKey
----@return integer
-function M.line_to_insert(crate, key)
-    local line = 0
+---@return LineRange
+function M.table_insert_line(crate, key)
+    -- TODO: Use `Crate.entries`.
+    local line = nil
     local before = true
-    for _, k in ipairs(default_key_order) do
+    for _, k in ipairs(DEFAULT_KEY_ORDER) do
         if key == k then
-            if line ~= 0 then
+            if line then
                 return line
             end
 
@@ -158,138 +142,94 @@ function M.line_to_insert(crate, key)
             goto continue
         end
 
-        ---@type TomlCrateEntry
+        ---@type TomlEntry
         local entry = crate[k]
         if entry then
             if before then
-                line = (entry.end_line or entry.line) + 1
+                line = entry.range.end_row + 1
             else
-                return entry.line
+                return LineRange.pos(crate.range.buf, entry.range.start_row)
             end
         end
 
         ::continue::
     end
 
-    return crate.lines.s + 1
+    return LineRange.pos(crate.range.buf, crate.range.start_row + 1)
 end
 
----@param buf integer
 ---@param crate TomlCrate
----@param entry TomlCrateEntry
-local function remove_inline_table_entry(buf, crate, entry)
-    local s_line, s_col, e_line, e_col = entry_decl_span(entry)
+---@param entry TomlEntry
+local function remove_inline_table_entry(crate, entry)
+    -- TODO: handle multi-line inline-tables
+    local index = nil
+    for i, e in ipairs(crate.entries) do
+        if e == entry then
+            index = i
+            break
+        end
+    end
+    assert(index)
 
-    local prev_end_line, prev_end_col = nil, nil
-    local next_start_line, next_start_col = nil, nil
-    for _, k in ipairs(default_key_order) do
-        ---@type TomlCrateEntry
-        local e = crate[k]
-        if e and e ~= entry then
-            local es, ecs, ee, ece = entry_decl_span(e)
-            if pos_before(es, ecs, s_line, s_col) then
-                if not prev_end_line or pos_before(prev_end_line, prev_end_col, ee, ece) then
-                    prev_end_line, prev_end_col = ee, ece
-                end
-            elseif pos_before(s_line, s_col, es, ecs) then
-                if not next_start_line or pos_before(es, ecs, next_start_line, next_start_col) then
-                    next_start_line, next_start_col = es, ecs
-                end
-            end
+    local remove_start = util.range_start(entry.decor)
+    local remove_end = util.range_start(entry.decor)
+    if index < #crate.entries then
+        local next = assert(crate.entries[index + 1])
+        remove_end = util.range_start(next.decor)
+    else -- if index == #crate.entries then
+        local prev = crate.entries[index - 1]
+        if prev then
+            remove_start = util.range_end(prev.decor)
         end
     end
 
-    local start_line, start_col = s_line, s_col
-    local end_line, end_col = e_line, e_col
-    local text = {}
-    if prev_end_line == s_line then
-        start_line, start_col = prev_end_line, prev_end_col
-        if not next_start_line then
-            text = { " " }
-        end
-    elseif next_start_line == e_line then
-        end_line, end_col = next_start_line, next_start_col
-        -- Suffix keys after `]` include the comma in `decl_col`; eat it so we
-        -- don't leave `{ , version = ... }`.
-        local end_text = vim.api.nvim_buf_get_lines(buf, end_line, end_line + 1, false)[1]
-        end_col = skip_comma_space(end_text, end_col)
-    end
-
-    vim.api.nvim_buf_set_text(buf, start_line, start_col, end_line, end_col, text)
+    M.replace_range(vim.range(remove_start, remove_end), {})
 end
 
----Removes the key and returns the crate's span of lines after editing.
----@param buf integer
+---@param entry TomlEntry
+local function remove_table_entry(entry)
+    local lines = LineRange.from_range(entry.range)
+    M.replace_lines(lines, {})
+end
+
+---Removes the key and returns the crate's line-delta after editing.
 ---@param crate TomlCrate
 ---@param key TomlCrateEntryKey
----@return Span
-function M.remove_entry(buf, crate, key)
-    ---@type TomlCrateEntry
-    local entry = crate[key]
+function M.remove_entry(crate, key)
+    ---@type TomlEntry
+    local entry = assert(crate[key])
 
     if crate.syntax == TomlCrateSyntax.TABLE then
-        local line = entry.line
-        local end_line = line + 1
-        if key == "feat" and entry.end_line and entry.end_line >= line then
-            end_line = entry.end_line + 1
-        end
-        vim.api.nvim_buf_set_lines(buf, line, end_line, false, {})
-        return crate.lines:moved(0, -(end_line - line))
+        remove_table_entry(entry)
     elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        remove_inline_table_entry(buf, crate, entry)
-        return crate.lines
+        remove_inline_table_entry(crate, entry)
     else -- crate.syntax == TomlCrateSyntax.PLAIN then
         error("unreachable")
     end
 end
 
----@param buf integer
----@param crate TomlCrate
----@param name string
-function M.rename_crate_package(buf, crate, name)
-    local line, col = crate:package_pos()
-    vim.api.nvim_buf_set_text(buf, line, col.s, line, col.e, { name })
-end
-
----@param buf integer
 ---@param crate TomlCrate
 ---@param text string
----@return Span
-local function insert_version(buf, crate, text)
-    if not crate.vers then
-        if crate.syntax == TomlCrateSyntax.TABLE then
-            local line = crate.lines.s + 1
-            vim.api.nvim_buf_set_lines(
-                buf, line, line, false,
-                { 'version = "' .. text .. '"' }
-            )
-            return crate.lines:moved(0, 1)
-        elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-            local line, col = M.insert_pos(crate, "vers")
-            vim.api.nvim_buf_set_text(
-                buf, line, col, line, col,
-                { ' version = "' .. text .. '",' }
-            )
-            return Span.pos(line)
-        else -- crate.syntax == TomlCrateSyntax.PLAIN
-            error("unreachable")
+local function insert_version(crate, text)
+    if crate.vers then
+        if state.cfg.insert_closing_quote and not crate.vers.value.quote.e then
+            text = text .. crate.vers.value.quote.s
         end
-    else
-        local t = text
-        if state.cfg.insert_closing_quote and not crate.vers.quote.e then
-            t = text .. crate.vers.quote.s
-        end
-        local line = crate.vers.line
 
-        vim.api.nvim_buf_set_text(
-            buf,
-            line,
-            crate.vers.col.s,
-            line,
-            crate.vers.col.e,
-            { t }
-        )
-        return Span.pos(line)
+        M.replace_range(crate.vers.value.text_range, text)
+        return
+    end
+
+    if crate.syntax == TomlCrateSyntax.TABLE then
+        local lines = crate:lines()
+        lines.end_row = lines.start_row
+        M.replace_lines(lines, { 'version = "' .. text .. '"' })
+    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+        -- TODO: handle multi-line inline-tables
+        local range = M.inline_table_insert_pos(crate, "vers")
+        M.replace_range(range, ' version = "' .. text .. '",')
+    else     -- crate.syntax == TomlCrateSyntax.PLAIN
+        error("unreachable")
     end
 end
 
@@ -310,41 +250,43 @@ local function req_version_like(r, version)
     end
 end
 
----@param crate TomlCrate
 ---@param version SemVer
+---@param prev_vers TomlCrateVers?
 ---@return string
-function M.smart_version_text(crate, version)
-    if #crate:vers_reqs() == 0 then
+function M.smart_version_text(version, prev_vers)
+    if not prev_vers then
         return version:display()
     end
 
+    local old_text = prev_vers.value.text
+
     local pos = 1
     local text = ""
-    for _, r in ipairs(crate:vers_reqs()) do
+    for _, r in ipairs(prev_vers.reqs) do
         if r.cond == Cond.EQ then
             local v = req_version_like(r, version)
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
         elseif r.cond == Cond.WL then
             if version.pre then
-                text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. version:display_req()
+                text = text .. string.sub(old_text, pos, r.vers_col.s) .. version:display_req()
             else
                 local v = SemVer.new({
                     major = r.vers.major and version.major or nil,
                     minor = r.vers.minor and version.minor or nil,
                 })
-                local before = string.sub(crate.vers.text, pos, r.vers_col.s)
-                local after = string.sub(crate.vers.text, r.vers_col.e + 1, r.cond_col.e)
+                local before = string.sub(old_text, pos, r.vers_col.s)
+                local after = string.sub(old_text, r.vers_col.e + 1, r.cond_col.e)
                 text = text .. before .. v:display_req() .. after
             end
         elseif r.cond == Cond.TL then
             local v = req_version_like(r, version)
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
         elseif r.cond == Cond.CR then
             local v = req_version_like(r, version)
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
         elseif r.cond == Cond.BL then
             local v = req_version_like(r, version)
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
         elseif r.cond == Cond.LT and not semver.matches_requirement(version, r) then
             local v = SemVer.new({
                 major = version.major,
@@ -360,7 +302,7 @@ function M.smart_version_text(crate, version)
                 v.major = v.major + 1
             end
 
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v:display_req()
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v:display_req()
         elseif r.cond == Cond.LE and not semver.matches_requirement(version, r) then
             ---@type SemVer
             local v
@@ -378,7 +320,7 @@ function M.smart_version_text(crate, version)
                 end
             end
 
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v:display_req()
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v:display_req()
         elseif r.cond == Cond.GT and not semver.matches_requirement(version, r) then
             local v = SemVer.new({
                 major = r.vers.major and version.major or nil,
@@ -405,456 +347,303 @@ function M.smart_version_text(crate, version)
                 end
             end
 
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v:display_req()
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v:display_req()
         elseif r.cond == Cond.GE and not semver.matches_requirement(version, r) then
             local v = req_version_like(r, version)
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.s) .. v
+            text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
         else
-            text = text .. string.sub(crate.vers.text, pos, r.vers_col.e)
+            text = text .. string.sub(old_text, pos, r.vers_col.e)
         end
 
         pos = math.max(r.cond_col.e + 1, r.vers_col.e + 1)
     end
-    text = text .. string.sub(crate.vers.text, pos)
+    text = text .. string.sub(old_text, pos)
 
     return text
 end
 
----@param crate TomlCrate
 ---@param version SemVer
 ---@param alt boolean?
+---@param prev_vers TomlCrateVers?
 ---@return string
-function M.version_text(crate, version, alt)
+function M.version_text(version, alt, prev_vers)
     local smart = state.cfg.smart_insert
     if alt then
         smart = not smart
     end
 
     if smart then
-        return M.smart_version_text(crate, version)
+        return M.smart_version_text(version, prev_vers)
     else
         return version:display_req()
     end
 end
 
----@param buf integer
----@param crate TomlCrate
----@param repo_url string
-function M.use_git_source(buf, crate, repo_url)
-    if not (repo_url and crate.vers and not crate.git) then
-        return
-    end
-
-    local end_col = crate.vers.col.e
-    if crate.vers.quote.e then
-        end_col = end_col + 1
-    end
-
-    if crate.syntax == TomlCrateSyntax.PLAIN then
-        local t = '{ git = "' .. repo_url .. '" }'
-        local line = crate.vers.line
-        vim.api.nvim_buf_set_text(
-            buf, line, crate.vers.col.s - 1, line, end_col, { t }
-        )
-        return
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        local line = crate.vers.line
-        local text = ' git = "' .. repo_url .. '"'
-        vim.api.nvim_buf_set_text(
-            buf, line, crate.vers.decl_col.s, line, end_col, { text }
-        )
-        return
-    else
-        local line = crate.vers.line
-        local text = 'git = "' .. repo_url .. '"'
-        vim.api.nvim_buf_set_text(
-            buf, line, crate.vers.decl_col.s, line, end_col + 1, { text }
-        )
-    end
-end
-
----@param buf integer
 ---@param crate TomlCrate
 ---@param version SemVer
 ---@param alt boolean?
----@return Span
-function M.set_version(buf, crate, version, alt)
-    local text = M.version_text(crate, version, alt)
-    return insert_version(buf, crate, text)
+---Optional override of the version requirements used for `M.smart_version_text()`.
+---@param prev_vers TomlCrateVers?
+function M.set_version(crate, version, alt, prev_vers)
+    local text = M.version_text(version, alt, prev_vers or crate.vers)
+    insert_version(crate, text)
 end
 
----@param buf integer
 ---@param crates table<string,TomlCrate>
 ---@param info table<string,CrateInfo>
 ---@param alt boolean?
-function M.upgrade_crates(buf, crates, info, alt)
+function M.upgrade_crates(crates, info, alt)
     for k, c in pairs(crates) do
         local i = info[k]
 
         if i then
             local version = i.vers_upgrade or i.vers_update
             if version then
-                M.set_version(buf, c, version.parsed, alt)
+                M.set_version(c, version.parsed, alt)
             end
         end
     end
 end
 
----@param buf integer
 ---@param crates table<string,TomlCrate>
 ---@param info table<string,CrateInfo>
 ---@param alt boolean?
-function M.update_crates(buf, crates, info, alt)
+function M.update_crates(crates, info, alt)
     for k, c in pairs(crates) do
         local i = info[k]
 
         if i then
             local version = i.vers_update
             if version then
-                M.set_version(buf, c, version.parsed, alt)
+                M.set_version(c, version.parsed, alt)
             end
         end
     end
 end
 
----@param buf integer
+---@param crate TomlCrate
+---@param repo_url string
+function M.use_git_source(crate, repo_url)
+    if not (repo_url and crate.vers and not crate.git) then
+        return
+    end
+
+    local text = 'git = "' .. repo_url .. '"'
+    if crate.syntax == TomlCrateSyntax.TABLE then
+        M.replace_lines(LineRange.from_range(crate.vers.range), { text })
+    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+        M.replace_range(crate.vers.range, text)
+    elseif crate.syntax == TomlCrateSyntax.PLAIN then
+        text = "{ " .. text .. " }"
+        M.replace_range(crate.vers.value.literal_range, text)
+    else
+        error("unreachable")
+    end
+end
+
 ---@param crate TomlCrate
 ---@param feature string
----@return Span
-function M.enable_feature(buf, crate, feature)
+function M.enable_feature(crate, feature)
     local t = '"' .. feature .. '"'
 
+    -- TODO: Factor this out and generalize for inline-table edits.
     if crate.feat then
-        local last_feat = crate.feat.items[#crate.feat.items]
-        local line = crate.feat.end_line or crate.feat.line
-        local col = crate.feat.end_col or crate.feat.col.e
-        local multiline = crate.feat.end_line and crate.feat.end_line ~= crate.feat.line
+        local items = crate.feat.value.items
+        local last_item = items[#items]
 
-        if multiline then
-            if last_feat and not last_feat.comma then
-                local comma_at = last_feat.col.e
-                if last_feat.quote.e then
-                    comma_at = comma_at + 1
-                end
-                vim.api.nvim_buf_set_text(buf, last_feat.line, comma_at, last_feat.line, comma_at, { "," })
-            end
-            local indent = "    "
-            if last_feat then
-                local last_line = vim.api.nvim_buf_get_lines(buf, last_feat.line, last_feat.line + 1, false)[1]
-                indent = last_line:match("^%s*") or indent
-            end
-            vim.api.nvim_buf_set_text(buf, line, col, line, col, { indent .. t, "" })
-            return Span.pos(line)
-        end
-
-        if last_feat then
-            if not last_feat.comma then
-                t = ", " .. t
+        local replace_end = util.range_end(crate.feat.value.items_range)
+        local replace_start = util.range_start(crate.feat.value.items_range)
+        if last_item then
+            if last_item.comma then
+                replace_start = util.range_end(last_item.decor)
+                replace_start.col = replace_start.col + 1
             else
-                t = " " .. t
-            end
-            if not last_feat.quote.e then
-                t = last_feat.quote.s .. t
+                replace_start = util.range_end(last_item.range)
             end
         end
 
-        vim.api.nvim_buf_set_text(buf, line, col, line, col, { t })
-        return Span.pos(line)
+        -- Either insert a space or line-breaks.
+        local multiline = replace_start.row ~= replace_end.row
+        if multiline then
+            -- Infer the indentation
+            local last_line = vim.api.nvim_buf_get_lines(replace_end.buf, replace_end.row, replace_end.row + 1, true)[1]
+            ---@type string
+            local base_indent = last_line:match("^%s*")
+            local additional = string.rep(" ", vim.bo.shiftwidth)
+            t = "\n" .. base_indent .. additional .. t .. ",\n" .. base_indent
+        elseif last_item then
+            t = " " .. t
+        end
+
+        -- Insert comma
+        if last_item and not last_item.comma then
+            t = "," .. t
+        end
+
+        M.replace_range(vim.range(replace_start, replace_end), t)
+
+        return
     end
 
     if crate.syntax == TomlCrateSyntax.TABLE then
-        local line = M.line_to_insert(crate, "feat")
-        vim.api.nvim_buf_set_lines(
-            buf, line, line, false,
-            { "features = [" .. t .. "]" }
-        )
-        return Span.pos(line)
+        local lines = M.table_insert_line(crate, "feat")
+        M.replace_lines(lines, { "features = [" .. t .. "]" })
     elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        local line, col, before = M.insert_pos(crate, "feat")
-        local text = ", features = [" .. t .. "]"
-        if not before then
-            text = " features = [" .. t .. "],"
+        -- TODO: handle multi-line inline-tables
+        local range, preceeding = M.inline_table_insert_pos(crate, "feat")
+        local text = " features = [" .. t .. "]"
+        if preceeding then
+            text = "," .. text
+        else
+            text = text .. ","
         end
-        vim.api.nvim_buf_set_text(
-            buf, line, col, line, col,
-            { text }
-        )
-        return Span.pos(line)
-    else -- crate.syntax == TomlCrateSyntax.PLAIN then
+        M.replace_range(range, text)
+    elseif crate.syntax == TomlCrateSyntax.PLAIN then
         t = ", features = [" .. t .. "] }"
-        local line = crate.vers.line
-        local col = crate.vers.col.e
-        if crate.vers.quote.e then
-            col = col + 1
-        else
-            t = crate.vers.quote.s .. t
-        end
-        vim.api.nvim_buf_set_text(buf, line, col, line, col, { t })
-        vim.api.nvim_buf_set_text(
-            buf,
-            line,
-            crate.vers.col.s - 1,
-            line,
-            crate.vers.col.s - 1,
-            { "{ version = " }
-        )
-        return Span.pos(line)
+        local vers_start = util.range_start(crate.vers.value.literal_range)
+        local vers_end = util.range_end(crate.vers.value.literal_range)
+        M.replace_range(vim.range(vers_end, vers_end), t)
+        M.replace_range(vim.range(vers_start, vers_start), "{ version = ")
+    else
+        error("unreachable")
     end
 end
 
----@param buf integer
+---Returns the line-delta after editing.
 ---@param crate TomlCrate
----@param feature TomlFeature
----@return Span
-function M.disable_feature(buf, crate, feature)
+---@param feat_index integer
+function M.disable_feature(crate, feat_index)
     if state.cfg.remove_empty_features and #crate:feats() == 1 then
-        return M.remove_entry(buf, crate, "feat")
+        M.remove_entry(crate, "feat")
+        return
     end
 
-    -- check reference in case of duplicates
-    ---@type integer
-    local index
-    for i, f in ipairs(crate.feat.items) do
-        if f == feature then
-            index = i
-            break
-        end
-    end
-    assert(index)
+    local items = crate.feat.value.items
+    local feat = items[feat_index]
 
-    local line = feature.line or crate.feat.line
-    local col_start = feature.decl_col.s
-    local col_end = feature.decl_col.e
-    local multiline = crate.feat.end_line and crate.feat.end_line ~= crate.feat.line
+    local remove_start = util.range_start(feat.decor)
+    local remove_end = util.range_end(feat.decor)
 
-    if multiline then
-        local prev_feat = crate.feat.items[index - 1]
-        local next_feat = crate.feat.items[index + 1]
-        if prev_feat and prev_feat.line == line then
-            col_start = prev_feat.col.e + 1
-        elseif next_feat and next_feat.line == line then
-            col_end = next_feat.col.s - 1
-        elseif feature.comma then
-            col_end = col_end + 1
-        end
-        vim.api.nvim_buf_set_text(buf, line, col_start, line, col_end, { "" })
-        return Span.pos(line)
-    end
-
-    if index == 1 then
-        if #crate.feat.items > 1 then
-            col_end = crate.feat.items[2].col.s - 1
-        elseif feature.comma then
-            col_end = col_end + 1
-        end
+    if feat_index == #items then
+        remove_start = util.range_end(items[feat_index - 1].range)
     else
-        local prev_feature = crate.feat.items[index - 1]
-        col_start = prev_feature.col.e + 1
+        if feat.comma then
+            remove_end.col = remove_end.col + 1
+        end
     end
 
-    vim.api.nvim_buf_set_text(buf, line, col_start, line, col_end, { "" })
-    return Span.pos(line)
+    M.replace_range(vim.range(remove_start, remove_end), "")
 end
 
----@param buf integer
 ---@param crate TomlCrate
----@return Span
-function M.enable_def_features(buf, crate)
+function M.enable_def_features(crate)
     if state.cfg.remove_enabled_default_features then
-        return M.remove_entry(buf, crate, "def")
+        M.remove_entry(crate, "def")
     else
-        vim.api.nvim_buf_set_text(
-            buf,
-            crate.def.line,
-            crate.def.col.s,
-            crate.def.line,
-            crate.def.col.e,
-            { "true" }
-        )
-        return Span.pos(crate.def.line)
+        M.replace_range(crate.def.value.literal_range, "true")
     end
 end
 
----@param buf integer
 ---@param crate TomlCrate
----@return Span
-local function disable_def_features(buf, crate)
+local function disable_def_features(crate)
     if crate.def then
-        local line = crate.def.line
-        vim.api.nvim_buf_set_text(
-            buf,
-            line,
-            crate.def.col.s,
-            line,
-            crate.def.col.e,
-            { "false" }
-        )
-        return crate.lines
+        M.replace_range(crate.def.value.literal_range, "false")
+        return
     end
 
     if crate.syntax == TomlCrateSyntax.TABLE then
-        local line = M.line_to_insert(crate, "def")
-        vim.api.nvim_buf_set_lines(
-            buf,
-            line,
-            line,
-            false,
-            { "default-features = false" }
-        )
-        return crate.lines:moved(0, 1)
+        local lines = M.table_insert_line(crate, "def")
+        M.replace_lines(lines, { "default-features = false" })
     elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        local line, col, before = M.insert_pos(crate, "def")
+        -- TODO: Handle multi-line tables, just like multi-line features.
+        local range, preceeding = M.inline_table_insert_pos(crate, "def")
         local text = ", default-features = false"
-        if not before then
-            text = " default-features = false,"
+        if not preceeding then
+            text = "default-features = false, "
         end
-        vim.api.nvim_buf_set_text(
-            buf, line, col, line, col,
-            { text }
-        )
-        return crate.lines
-    else -- crate.syntax == TomlCrateSyntax.PLAIN then
-        local t = ", default-features = false }"
-        local col = crate.vers.col.e
-        if crate.vers.quote.e then
-            col = col + 1
-        else
-            t = crate.vers.quote.s .. t
+        M.replace_range(range, text)
+    elseif crate.syntax == TomlCrateSyntax.PLAIN then
+        do
+            local t = ", default-features = false }"
+            if not crate.vers.value.quote.e then
+                t = crate.vers.value.quote.s .. t
+            end
+            local pos = util.range_end(crate.vers.value.literal_range)
+            M.replace_range(vim.range(pos, pos), t)
         end
-        local line = crate.vers.line
-        vim.api.nvim_buf_set_text(
-            buf,
-            line,
-            col,
-            line,
-            col,
-            { t }
-        )
 
-        vim.api.nvim_buf_set_text(
-            buf,
-            line,
-            crate.vers.col.s - 1,
-            line,
-            crate.vers.col.s - 1,
-            { "{ version = " }
-        )
-        return crate.lines
-    end
-end
-
----@param buf integer
----@param crate TomlCrate
----@param feature TomlFeature?
----@return Span
-function M.disable_def_features(buf, crate, feature)
-    if feature then
-        local def_before_feat = not crate.def
-            or pos_before(crate.def.line, crate.def.col.s, crate.feat.line, crate.feat.col.s)
-        if def_before_feat then
-            M.disable_feature(buf, crate, feature)
-            return disable_def_features(buf, crate)
-        else
-            local lines = disable_def_features(buf, crate)
-            M.disable_feature(buf, crate, feature)
-            return lines
+        do
+            local pos = util.range_start(crate.vers.value.literal_range)
+            M.replace_range(vim.range(pos, pos), "{ version = ")
         end
     else
-        return disable_def_features(buf, crate)
+        error("unreachable")
     end
 end
 
----@param buf integer
 ---@param crate TomlCrate
-function M.expand_plain_crate_to_inline_table(buf, crate)
+---@param feat_index integer?
+function M.disable_def_features(crate, feat_index)
+    if feat_index then
+        if crate.def.range < crate.feat.range then
+            M.disable_feature(crate, feat_index)
+            disable_def_features(crate)
+        else
+            disable_def_features(crate)
+            M.disable_feature(crate, feat_index)
+        end
+    else
+        disable_def_features(crate)
+    end
+end
+
+---@param crate TomlCrate
+function M.expand_plain_crate_to_inline_table(crate)
     if crate.syntax ~= TomlCrateSyntax.PLAIN then
         return
     end
 
-    local text = crate.explicit_name .. ' = { version = "' .. crate.vers.text .. '" }'
-    vim.api.nvim_buf_set_text(
-        buf, crate.lines.s, crate.vers.decl_col.s, crate.lines.s, crate.vers.decl_col.e,
-        { text }
-    )
+    local vers_start = util.range_start(crate.vers.value.literal_range)
+    local vers_end = util.range_end(crate.vers.value.literal_range)
+    M.replace_range(vim.range(vers_end, vers_end), " }")
+    local before = "{ version = "
+    M.replace_range(vim.range(vers_start, vers_start), before)
 
     if state.cfg.expand_crate_moves_cursor then
-        local pos = { crate.lines.s + 1, #text - 2 }
-        vim.api.nvim_win_set_cursor(0, pos)
+        local pos = vers_end
+        pos.col = pos.col + before:len()
+        vim.api.nvim_win_set_cursor(0, pos:to_cursor())
     end
 end
 
----@param feat TomlCrateFeat
----@return string[]
-local function feat_as_table_lines(feat)
-    local inner = vim.split(feat.text, "\n", { plain = true })
-    if #inner == 1 then
-        return { "features = [" .. inner[1] .. "]" }
-    end
-
-    ---@type string[]
-    local out = { "features = [" .. inner[1] }
-    for i = 2, #inner - 1 do
-        table.insert(out, inner[i])
-    end
-    table.insert(out, inner[#inner] .. "]")
-    return out
-end
-
----@param buf integer
 ---@param crate TomlCrate
-function M.extract_crate_into_table(buf, crate)
+function M.extract_crate_into_table(crate)
     if crate.syntax == TomlCrateSyntax.TABLE then
         return
     end
 
-    local insert_line = crate.section.lines.e - (crate.lines.e - crate.lines.s)
-    vim.api.nvim_buf_set_lines(buf, crate.lines.s, crate.lines.e, false, {})
-
-    local lines = {
-        crate.section:display(crate.explicit_name),
+    local new = {
+        "",
+        crate.section:display(crate.explicit_name.text),
     }
-    if crate.workspace then
-        table.insert(lines, "workspace = " .. '"' .. crate.workspace.text .. '"')
-    end
-    if crate.vers then
-        table.insert(lines, "version = " .. '"' .. crate.vers.text .. '"')
-    end
-    if crate.registry then
-        table.insert(lines, "registry = " .. '"' .. crate.registry.text .. '"')
-    end
-    if crate.path then
-        table.insert(lines, "path = " .. '"' .. crate.path.text .. '"')
-    end
-    if crate.git then
-        table.insert(lines, "git = " .. '"' .. crate.git.text .. '"')
-    end
-    if crate.branch then
-        table.insert(lines, "branch = " .. '"' .. crate.branch.text .. '"')
-    end
-    if crate.tag then
-        table.insert(lines, "tag = " .. '"' .. crate.tag.text .. '"')
-    end
-    if crate.rev then
-        table.insert(lines, "rev = " .. '"' .. crate.rev.text .. '"')
-    end
-    if crate.pkg then
-        table.insert(lines, "package = " .. '"' .. crate.pkg.text .. '"')
-    end
-    if crate.def then
-        table.insert(lines, "default-features = " .. crate.def.text)
-    end
-    if crate.feat then
-        for _, l in ipairs(feat_as_table_lines(crate.feat)) do
-            table.insert(lines, l)
+
+    if crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+        for _, entry in ipairs(crate.entries) do
+            vim.list_extend(new, M.get_range(entry.range))
         end
-    end
-    if crate.opt then
-        table.insert(lines, "optional = " .. '"' .. crate.opt.text .. '"')
+    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+        table.insert(new, 'version = "' .. crate.vers.value.text .. '"')
+    else
+        error("unreachable")
     end
 
-    table.insert(lines, "")
+    -- Insert new crate section
+    local lines = crate.section:lines()
+    lines.start_row = lines.end_row
+    M.replace_lines(lines, new)
 
-    vim.api.nvim_buf_set_lines(buf, insert_line, insert_line, false, lines)
+    -- Remove old crate
+    M.replace_lines(crate:lines(), {})
 end
 
 return M

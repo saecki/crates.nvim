@@ -1,7 +1,9 @@
 local types = require("crates.types")
 local Cond = types.Cond
 local SemVer = types.SemVer
-local Span = types.Span
+local ColRange = types.ColRange
+
+-- TODO: rewrite parser to work more like the TOML parser.
 
 local M = {}
 
@@ -80,9 +82,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.EQ,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
@@ -91,9 +93,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.LE,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
@@ -102,9 +104,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.LT,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
@@ -113,9 +115,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.GE,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
@@ -124,9 +126,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.GT,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
@@ -135,9 +137,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.TL,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
@@ -146,9 +148,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.WL,
-            cond_col = Span.new(0, 1),
+            cond_col = ColRange.new(0, 1),
             vers = SemVer.new({}),
-            vers_col = Span.new(0, 0),
+            vers_col = ColRange.new(0, 0),
         }
     end
 
@@ -157,9 +159,9 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.WL,
-            cond_col = Span.new(rs - 1, re - 1),
+            cond_col = ColRange.new(rs - 1, re - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(0, rs - 1),
+            vers_col = ColRange.new(0, rs - 1),
         }
     end
 
@@ -168,18 +170,18 @@ function M.parse_requirement(str)
         ---@type Requirement
         return {
             cond = Cond.CR,
-            cond_col = Span.new(0, vs - 1),
+            cond_col = ColRange.new(0, vs - 1),
             vers = M.parse_version(vers_str),
-            vers_col = Span.new(vs - 1, ve - 1),
+            vers_col = ColRange.new(vs - 1, ve - 1),
         }
     end
 
     ---@type Requirement
     return {
         cond = Cond.BL,
-        cond_col = Span.new(0, 0),
+        cond_col = ColRange.new(0, 0),
         vers = M.parse_version(str),
-        vers_col = Span.new(0, str:len()),
+        vers_col = ColRange.new(0, str:len()),
     }
 end
 

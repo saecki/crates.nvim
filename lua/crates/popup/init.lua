@@ -5,9 +5,9 @@ local popup_feat = require("crates.popup.features")
 local popup_vers = require("crates.popup.versions")
 local state = require("crates.state")
 local toml = require("crates.toml")
-local TomlCrateSyntax = toml.TomlCrateSyntax
+local TomlCrateSyntax = toml.CrateSyntax
 local types = require("crates.types")
-local Span = types.Span
+local LineRange = types.LineRange
 local util = require("crates.util")
 
 local M = {}
@@ -21,15 +21,14 @@ local M = {}
 
 ---@return LineCrateInfo?
 local function line_crate_info()
-    local buf = util.current_buf()
-    local line, col = util.cursor_pos()
+    local cursor = util.cursor_pos()
 
-    local _, crate = util.get_crate_on_line(buf, line)
+    local _, crate = util.get_crate_at(cursor)
     if not crate then
         return
     end
 
-    local api_crate = state.api_cache[crate:package()]
+    local api_crate = state.api_cache[crate:package().text]
     if not api_crate then
         return
     end
@@ -50,9 +49,9 @@ local function line_crate_info()
     end
 
     local function features_info()
-        for _, cf in ipairs(crate.feat.items) do
-            if cf.line == line and cf.decl_col:contains(col) then
-                info.feature = newest.features:get_feat(cf.name)
+        for _, cf in crate:feat_iter() do
+            if cf.range:has(cursor) then
+                info.feature = newest.features:get_feat(cf.value.text)
                 break
             end
         end
@@ -70,33 +69,33 @@ local function line_crate_info()
     end
 
     if crate.syntax == TomlCrateSyntax.PLAIN then
-        if crate.vers.col:moved(-1, 1):contains(col) then
+        if crate.vers.value.literal_range:has(cursor) then
             versions_info()
-        else
-            -- crate_info()
-        end
-    elseif crate.syntax == TomlCrateSyntax.TABLE then
-        if crate.vers and line == crate.vers.line then
-            versions_info()
-        elseif crate.feat and toml.feat_contains_line(crate.feat, line) then
-            features_info()
-        elseif crate.def and line == crate.def.line then
-            default_features_info()
         else
             -- crate_info()
         end
     elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-        if crate.vers and crate.vers.line == line and crate.vers.decl_col:contains(col) then
+        if crate.vers and crate.vers.range:has(cursor) then
             versions_info()
-        elseif crate.feat and toml.feat_contains_line(crate.feat, line)
-            and (line ~= crate.feat.line or crate.feat.decl_col:contains(col) or col >= crate.feat.col.s)
-        then
+        elseif crate.feat and crate.feat.range:has(cursor) then
             features_info()
-        elseif crate.def and crate.def.line == line and crate.def.decl_col:contains(col) then
+        elseif crate.def and crate.def.range:has(cursor) then
             default_features_info()
         else
             -- crate_info()
         end
+    elseif crate.syntax == TomlCrateSyntax.TABLE then
+        if crate.vers and cursor.row == crate.vers.range.start_row then
+            versions_info()
+        elseif crate.feat and LineRange.from_range(crate.feat.range):has(cursor.row) then
+            features_info()
+        elseif crate.def and cursor.row == crate.def.range.start_row then
+            default_features_info()
+        else
+            -- crate_info()
+        end
+    else
+        error("unreachable")
     end
 
     return info
@@ -119,9 +118,9 @@ function M.show()
     end
 
     if info.pref == popup.Type.CRATE then
-        local crate = state.api_cache[info.crate:package()]
-        if crate then
-            popup_crate.open(crate, {})
+        local api_crate = state.api_cache[info.crate:package().text]
+        if api_crate then
+            popup_crate.open(api_crate, {})
         end
     elseif info.pref == popup.Type.VERSIONS then
         popup_vers.open(info.crate, info.versions, {})
@@ -130,7 +129,7 @@ function M.show()
     elseif info.pref == popup.Type.FEATURE_DETAILS then
         popup_feat.open_details(info.crate, info.newest, info.feature, {})
     elseif info.pref == popup.Type.DEPENDENCIES then
-        popup_deps.open(info.crate:package(), info.newest, {})
+        popup_deps.open(info.crate:package().text, info.newest, {})
     end
 end
 
@@ -157,9 +156,9 @@ function M.show_crate()
         return
     end
 
-    local crate = state.api_cache[info.crate:package()]
-    if crate then
-        popup_crate.open(crate, {})
+    local api_crate = state.api_cache[info.crate:package().text]
+    if api_crate then
+        popup_crate.open(api_crate, {})
     end
 end
 
@@ -220,7 +219,7 @@ function M.show_dependencies()
         return
     end
 
-    popup_deps.open(info.crate:package(), info.newest, {})
+    popup_deps.open(info.crate:package().text, info.newest, {})
 end
 
 return M

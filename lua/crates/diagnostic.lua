@@ -27,17 +27,14 @@ local CrateScope = {
 
 ---@param section TomlSection
 ---@param kind CratesDiagnosticKind
----@param severity integer
+---@param severity vim.diagnostic.Severity
 ---@param scope SectionScope?
 ---@param data table<string,any>?
 ---@param message_args any[]?
 ---@return CratesDiagnostic
 local function section_diagnostic(section, kind, severity, scope, data, message_args)
     local d = CratesDiagnostic.new({
-        lnum = section.lines.s,
-        end_lnum = section.lines.e - 1,
-        col = 0,
-        end_col = 999,
+        range = section:lines():to_range(),
         severity = severity,
         kind = kind,
         data = data,
@@ -45,7 +42,7 @@ local function section_diagnostic(section, kind, severity, scope, data, message_
     })
 
     if scope == SectionScope.HEADER then
-        d.end_lnum = d.lnum + 1
+        d.range = section.header_range
     end
 
     return d
@@ -53,17 +50,14 @@ end
 
 ---@param crate TomlCrate
 ---@param kind CratesDiagnosticKind
----@param severity integer
+---@param severity vim.diagnostic.Severity
 ---@param scope CrateScope?
 ---@param data table<string,any>?
 ---@param message_args any[]?
 ---@return CratesDiagnostic
 local function crate_diagnostic(crate, kind, severity, scope, data, message_args)
     local d = CratesDiagnostic.new({
-        lnum = crate.lines.s,
-        end_lnum = crate.lines.e - 1,
-        col = 0,
-        end_col = 999,
+        range = crate.range,
         severity = severity,
         kind = kind,
         data = data,
@@ -76,63 +70,42 @@ local function crate_diagnostic(crate, kind, severity, scope, data, message_args
 
     if scope == CrateScope.VERS then
         if crate.vers then
-            d.lnum = crate.vers.line
-            d.end_lnum = crate.vers.line
-            d.col = crate.vers.col.s
-            d.end_col = crate.vers.col.e
+            d.range = crate.vers.range
         end
     elseif scope == CrateScope.DEF then
         if crate.def then
-            d.lnum = crate.def.line
-            d.end_lnum = crate.def.line
-            d.col = crate.def.col.s
-            d.end_col = crate.def.col.e
+            d.range = crate.def.range
         end
     elseif scope == CrateScope.FEAT then
         if crate.feat then
-            d.lnum = crate.feat.line
-            d.end_lnum = crate.feat.end_line or crate.feat.line
-            d.col = crate.feat.col.s
-            if d.end_lnum == d.lnum then
-                d.end_col = crate.feat.col.e
-            else
-                d.end_col = crate.feat.end_col or crate.feat.col.e
-            end
+            d.range = crate.feat.range
         end
     elseif scope == CrateScope.PACKAGE then
-        local pkg_line, pkg_col = crate:package_pos()
-        d.lnum = pkg_line
-        d.end_lnum = pkg_line
-        d.col = pkg_col.s
-        d.end_col = pkg_col.e
+        d.range = crate:package().literal_range
     end
 
     return d
 end
 
----@param crate TomlCrate
 ---@param feat TomlFeature
 ---@param kind CratesDiagnosticKind
----@param severity integer
+---@param severity vim.diagnostic.Severity
 ---@param data table<string,any>?
 ---@return CratesDiagnostic
-local function feat_diagnostic(crate, feat, kind, severity, data)
+local function feat_diagnostic(feat, kind, severity, data)
     return CratesDiagnostic.new({
-        lnum = feat.line or crate.feat.line,
-        end_lnum = feat.line or crate.feat.line,
-        col = feat.col.s,
-        end_col = feat.col.e,
+        range = feat.value.literal_range,
         severity = severity,
         kind = kind,
         data = data,
     })
 end
 
----@param sections TomlSection[]
----@param crates TomlCrate[]
+---@param manifest TomlManifest
+---@param diags TomlDiag[]
 ---@return table<string,TomlCrate>
 ---@return CratesDiagnostic[]
-function M.process_crates(sections, crates)
+function M.process_manifest(manifest, diags)
     ---@type CratesDiagnostic[]
     local diagnostics = {}
     ---@type table<string,TomlSection>
@@ -140,26 +113,31 @@ function M.process_crates(sections, crates)
     ---@type table<string,TomlCrate>
     local cache = {}
 
-    for _, s in ipairs(sections) do
-        local key = s.text:gsub("%s+", "")
+    for _, diag in ipairs(diags) do
+        local diagnostic = CratesDiagnostic.new({
+            range = diag.range,
+            severity = diag.severity,
+            kind = diag.severity == vim.diagnostic.severity.ERROR and CratesDiagnosticKind.TOML_ERROR
+                or CratesDiagnosticKind.TOML_WARNING,
+            message_args = { diag.message },
+        })
+        table.insert(diagnostics, diagnostic)
+    end
 
-        if s.workspace and s.kind ~= TomlSectionKind.DEFAULT then
+    for _, section in ipairs(manifest.sections) do
+        local key = section:display()
+
+        if section.workspace and section.kind ~= TomlSectionKind.DEFAULT then
             table.insert(diagnostics, section_diagnostic(
-                s,
+                section,
                 CratesDiagnosticKind.WORKSPACE_SECTION_NOT_DEFAULT,
                 vim.diagnostic.severity.WARN
             ))
-        elseif s.workspace and s.target ~= nil then
+        elseif section.workspace and section.target ~= nil then
             table.insert(diagnostics, section_diagnostic(
-                s,
+                section,
                 CratesDiagnosticKind.WORKSPACE_SECTION_HAS_TARGET,
                 vim.diagnostic.severity.ERROR
-            ))
-        elseif s.invalid then
-            table.insert(diagnostics, section_diagnostic(
-                s,
-                CratesDiagnosticKind.SECTION_INVALID,
-                vim.diagnostic.severity.WARN
             ))
         elseif s_cache[key] then
             table.insert(diagnostics, section_diagnostic(
@@ -167,21 +145,21 @@ function M.process_crates(sections, crates)
                 CratesDiagnosticKind.SECTION_DUP_ORIG,
                 vim.diagnostic.severity.HINT,
                 SectionScope.HEADER,
-                { lines = s_cache[key].lines }
+                { lines = s_cache[key]:lines() }
             ))
             table.insert(diagnostics, section_diagnostic(
-                s,
+                section,
                 CratesDiagnosticKind.SECTION_DUP,
                 vim.diagnostic.severity.ERROR
             ))
         else
-            s_cache[key] = s
+            s_cache[key] = section
         end
     end
 
-    for _, c in ipairs(crates) do
-        local key = c:cache_key()
-        if c.section.invalid then
+    for _, crate in ipairs(manifest.crates) do
+        local key = crate:cache_key()
+        if crate.section.invalid then
             goto continue
         end
 
@@ -192,45 +170,34 @@ function M.process_crates(sections, crates)
                 vim.diagnostic.severity.HINT
             ))
             table.insert(diagnostics, crate_diagnostic(
-                c,
+                crate,
                 CratesDiagnosticKind.CRATE_DUP,
                 vim.diagnostic.severity.ERROR
             ))
         else
-            cache[key] = c
+            cache[key] = crate
 
-            if c.def then
-                if c.def.text ~= "false" and c.def.text ~= "true" then
-                    table.insert(diagnostics, crate_diagnostic(
-                        c,
-                        CratesDiagnosticKind.DEF_INVALID,
-                        vim.diagnostic.severity.ERROR,
-                        CrateScope.DEF
-                    ))
-                end
-            end
-
-            ---@type table<string,TomlFeature>
-            local feats = {}
-            for _, f in ipairs(c:feats()) do
-                local orig = feats[f.name]
-                if orig then
+            ---@type table<string,integer>
+            local feat_indices = {}
+            for i, feat in crate:feat_iter() do
+                local orig_idx = feat_indices[feat.value.text]
+                if orig_idx then
+                    local orig = crate:feats()[orig_idx]
+                    ---@cast orig TomlFeature
                     table.insert(diagnostics, feat_diagnostic(
-                        c,
-                        feats[f.name],
+                        orig,
                         CratesDiagnosticKind.FEAT_DUP_ORIG,
                         vim.diagnostic.severity.HINT,
-                        { feat = orig }
+                        { feat_index = orig_idx }
                     ))
                     table.insert(diagnostics, feat_diagnostic(
-                        c,
-                        f,
+                        feat,
                         CratesDiagnosticKind.FEAT_DUP,
                         vim.diagnostic.severity.WARN,
-                        { feat = f }
+                        { feat_index = i }
                     ))
                 else
-                    feats[f.name] = f
+                    feat_indices[feat.value.text] = i
                 end
             end
         end
@@ -254,14 +221,14 @@ function M.process_api_crate(crate, api_crate, diagnostics)
 
     ---@type CrateInfo
     local info = {
-        lines = crate.lines,
-        vers_line = crate.vers and crate.vers.line or crate.lines.s,
+        range = crate.range,
+        vers_line = crate.vers and crate.vers.range.start_row or crate.range.start_row,
         match_kind = MatchKind.NOMATCH,
     }
 
     if crate.dep_kind == DepKind.REGISTRY then
         if api_crate then
-            if api_crate.name ~= crate:package() then
+            if api_crate.name ~= crate:package().text then
                 table.insert(diagnostics, crate_diagnostic(
                     crate,
                     CratesDiagnosticKind.CRATE_NAME_CASE,
@@ -279,7 +246,8 @@ function M.process_api_crate(crate, api_crate, diagnostics)
                 info.vers_match = newest
                 info.match_kind = MatchKind.VERSION
 
-                if crate.vers and crate.vers.text ~= edit.version_text(crate, newest.parsed) then
+                -- TODO: The comparison should return an integer.
+                if crate.vers and crate.vers.value.text ~= edit.smart_version_text(newest.parsed, crate.vers) then
                     info.vers_update = newest
                 end
             else
@@ -289,7 +257,8 @@ function M.process_api_crate(crate, api_crate, diagnostics)
                 info.vers_upgrade = newest
 
                 if info.vers_match then
-                    if crate.vers and crate.vers.text ~= edit.version_text(crate, info.vers_match.parsed) then
+                -- TODO: The comparison should return an integer.
+                    if crate.vers and crate.vers.value.text ~= edit.smart_version_text(info.vers_match.parsed, crate.vers) then
                         info.vers_update = info.vers_match
                     end
                 end
@@ -341,22 +310,20 @@ function M.process_api_crate(crate, api_crate, diagnostics)
 
             -- invalid features diagnostics
             if info.vers_match then
-                for _, f in ipairs(crate:feats()) do
-                    if string.sub(f.name, 1, 4) == "dep:" then
+                for i, feat in crate:feat_iter() do
+                    if string.sub(feat.value.text, 1, 4) == "dep:" then
                         table.insert(diagnostics, feat_diagnostic(
-                            crate,
-                            f,
+                            feat,
                             CratesDiagnosticKind.FEAT_EXPLICIT_DEP,
                             vim.diagnostic.severity.ERROR,
-                            { feat = f }
+                            { feat = feat }
                         ))
-                    elseif not info.vers_match.features:get_feat(f.name) then
+                    elseif not info.vers_match.features:get_feat(feat.value.text) then
                         table.insert(diagnostics, feat_diagnostic(
-                            crate,
-                            f,
-                            CratesDiagnosticKind.FEAT_INVALID,
+                            feat,
+                            CratesDiagnosticKind.FEAT_UNKNOWN,
                             vim.diagnostic.severity.ERROR,
-                            { feat = f }
+                            { feat_index = i }
                         ))
                     end
                 end

@@ -91,23 +91,25 @@ local function toggle_feature(ctx, line)
         feat_name = parent_name
     end
 
-    local crate_feature = ctx.crate:get_feat(feat_name)
+    local lines_before = vim.api.nvim_buf_line_count(ctx.buf)
+    local feat_index = ctx.crate:feat_index(feat_name)
     if selected_feature.name == "default" then
-        if crate_feature ~= nil or ctx.crate:is_def_enabled() then
-            edit.disable_def_features(ctx.buf, ctx.crate, crate_feature)
+        if feat_index ~= nil or ctx.crate:is_def_enabled() then
+            edit.disable_def_features(ctx.crate, feat_index)
         else
-            edit.enable_def_features(ctx.buf, ctx.crate)
+            edit.enable_def_features(ctx.crate)
         end
     else
-        if crate_feature then
-            edit.disable_feature(ctx.buf, ctx.crate, crate_feature)
+        if feat_index then
+            edit.disable_feature(ctx.crate, feat_index)
         else
-            edit.enable_feature(ctx.buf, ctx.crate, feat_name)
+            edit.enable_feature(ctx.crate, feat_name)
         end
     end
+    local lines_after = vim.api.nvim_buf_line_count(ctx.buf)
 
     -- Spans shift after an edit; stale columns would corrupt the next toggle.
-    local refreshed = toml.refresh_crate(ctx.buf, ctx.crate)
+    local refreshed = toml.reparse_crate(ctx.crate, lines_after - lines_before)
     if not refreshed then
         util.notify(vim.log.levels.WARN, "Failed to re-parse crate after edit")
         return
@@ -248,7 +250,7 @@ local function config_feat_win(ctx)
         for _, k in ipairs(state.cfg.popup.keys.toggle_feature) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     toggle_feature(ctx, line)
                 end,
                 noremap = true,
@@ -260,7 +262,7 @@ local function config_feat_win(ctx)
         for _, k in ipairs(state.cfg.popup.keys.goto_item) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     goto_feature(ctx, line)
                 end,
                 noremap = true,
@@ -272,7 +274,7 @@ local function config_feat_win(ctx)
         for _, k in ipairs(state.cfg.popup.keys.jump_forward) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     jump_forward_feature(ctx, line)
                 end,
                 noremap = true,
@@ -284,7 +286,7 @@ local function config_feat_win(ctx)
         for _, k in ipairs(state.cfg.popup.keys.jump_back) do
             vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                 callback = function()
-                    local line = util.cursor_pos()
+                    local line = util.cursor_pos().row
                     jump_back_feature(ctx, line)
                 end,
                 noremap = true,
@@ -303,7 +305,10 @@ function M.open_features(ctx, crate, version, opts)
     popup.type = popup.Type.FEATURES
 
     local features = version.features
-    local title = string.format(state.cfg.popup.text.title, crate:package() .. " " .. version.num)
+    local title = string.format(
+        state.cfg.popup.text.title,
+        crate:package().text .. " " .. version.num
+    )
     local feat_width = 0
     ---@type HighlightText[][]
     local features_text = {}
@@ -340,7 +345,10 @@ function M.open_feature_details(ctx, crate, version, feature, opts)
 
     local features = version.features
     local members = feature.members
-    local title = string.format(state.cfg.popup.text.title, crate:package() .. " " .. version.num .. " " .. feature.name)
+    local title = string.format(
+        state.cfg.popup.text.title,
+        crate:package().text .. " " .. version.num .. " " .. feature.name
+    )
     local feat_width = 0
     local features_text = {}
 

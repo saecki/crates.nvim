@@ -76,7 +76,7 @@ local goto_dep = async.wrap(function(ctx, line)
         crate_name = crate_package,
         version = version,
         line = 2,
-        -- `line_mapping` is generated in `M.open_deps()`.
+        ---The `line_mapping` is generated in `M.open_deps()`.
         ---@diagnostic disable-next-line: assign-type-mismatch
         line_mapping = nil,
     }
@@ -296,8 +296,8 @@ function M.open_deps(ctx, crate_name, version, opts)
             for _, k in ipairs(state.cfg.popup.keys.jump_forward) do
                 vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                     callback = function()
-                        local line = util.cursor_pos()
-                        jump_forward_dep(ctx, line)
+                        local cursor = util.cursor_pos()
+                        jump_forward_dep(ctx, cursor.row)
                     end,
                     noremap = true,
                     silent = true,
@@ -308,8 +308,8 @@ function M.open_deps(ctx, crate_name, version, opts)
             for _, k in ipairs(state.cfg.popup.keys.jump_back) do
                 vim.api.nvim_buf_set_keymap(buf, "n", k, "", {
                     callback = function()
-                        local line = util.cursor_pos()
-                        jump_back_dep(ctx, line)
+                        local cursor = util.cursor_pos()
+                        jump_back_dep(ctx, cursor.row)
                     end,
                     noremap = true,
                     silent = true,

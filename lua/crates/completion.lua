@@ -5,9 +5,7 @@ local edit = require("crates.edit")
 local semver = require("crates.semver")
 local state = require("crates.state")
 local toml = require("crates.toml")
-local TomlCrateSyntax = toml.TomlCrateSyntax
-local types = require("crates.types")
-local Span = types.Span
+local TomlCrateSyntax = toml.CrateSyntax
 local ui = require("crates.ui")
 local util = require("crates.util")
 
@@ -53,6 +51,24 @@ local InsertTextFormat = {
     SNIPPET = 2,
 }
 
+---@param range vim.Range
+---@return lsp.Range
+local function lsp_range(range)
+    -- The server forces use of `utf-8` position encodings.
+    return range:to_lsp("utf-8")
+end
+
+---Whether the range contains the cursor. This is also true if the cursor is
+---directly after the range, which the `vim.Range:has()` method wouldn't count.
+---@param range vim.Range
+---@param cursor vim.Pos
+---@return boolean
+local function contains_cursor(range, cursor)
+    -- TODO: Currently this is documented wrong, see how
+    -- https://github.com/neovim/neovim/issues/41225 is resolved.
+    return range:has(cursor)
+end
+
 ---@return string[]
 function M.trigger_characters()
     local chars = {
@@ -78,13 +94,13 @@ end
 local function complete_versions(crate, versions)
     local items = {}
 
-    local line, col = util.cursor_pos()
+    local cursor = util.cursor_pos()
 
     local edit_range = nil
     for _, req in ipairs(crate:vers_reqs()) do
-        local req_col = req.vers_col:moved(crate.vers.col.s, crate.vers.col.s)
-        if req_col:moved(0, 1):contains(col) then
-            edit_range = req_col:range(line)
+        local req_vers_range = req.vers_col:at_range(crate.vers.range)
+        if contains_cursor(req_vers_range, cursor) then
+            edit_range = lsp_range(req_vers_range)
             break
         end
     end
@@ -97,8 +113,8 @@ local function complete_versions(crate, versions)
             sortText = string.format("%04d", i),
         }
         if state.cfg.completion.insert_closing_quote then
-            if crate.vers and not crate.vers.quote.e then
-                r.insertText = v.num .. crate.vers.quote.s
+            if crate.vers and not crate.vers.value.quote.e then
+                r.insertText = v.num .. crate.vers.value.quote.s
             end
         end
         local detail = { v.created:display(state.cfg.date_format) }
@@ -134,10 +150,10 @@ local function complete_versions(crate, versions)
 end
 
 ---@param crate TomlCrate
----@param cf TomlFeature
+---@param quote Quotes?
 ---@param versions ApiVersion[]
 ---@return CompletionList
-local function complete_features(crate, cf, versions)
+local function complete_features(crate, quote, versions)
     local newest = util.get_newest(versions, crate:vers_reqs())
 
     if not newest then
@@ -149,7 +165,7 @@ local function complete_features(crate, cf, versions)
 
     local items = {}
     for _, f in ipairs(newest.features.list) do
-        if f.name == "default" or crate:get_feat(f.name) then
+        if f.name == "default" or crate:feat_index(f.name) then
             goto continue
         end
 
@@ -158,11 +174,21 @@ local function complete_features(crate, cf, versions)
         if f.dep then
             local parent_name = string.sub(f.name, 5)
             -- don't suggest duplicates         or already enabled features
-            if newest.features.map[parent_name] or crate:get_feat(parent_name) then
+            if newest.features.map[parent_name] or crate:feat_index(parent_name) then
                 goto continue
             end
 
             insert_text = parent_name
+        end
+
+        -- Insert a new feature.
+        if not quote then
+            insert_text = '"' .. (insert_text or f.name)
+        end
+
+        -- Insert closing quote.
+        if state.cfg.completion.insert_closing_quote and not (quote and quote.e) then
+            insert_text = (insert_text or f.name) .. (quote and quote.s or '"')
         end
 
         ---@type CompletionItem
@@ -173,11 +199,7 @@ local function complete_features(crate, cf, versions)
             detail = table.concat(f.members, "\n"),
             insertText = insert_text,
         }
-        if state.cfg.completion.insert_closing_quote then
-            if not cf.quote.e then
-                r.insertText = (insert_text or f.name) .. cf.quote.s
-            end
-        end
+
         if state.cfg.completion.cmp.use_custom_kind then
             r.cmp = {
                 kind_text = state.cfg.completion.cmp.kind_text.feature,
@@ -201,13 +223,15 @@ local function complete_features(crate, cf, versions)
     }
 end
 
----@param buf integer
----@param prefix string
----@param line integer
----@param col Span
+---@param name TomlKey|TomlString
 ---@param crate TomlCrate?
+---@param cursor vim.Pos
 ---@return CompletionList?
-local function complete_crates(buf, prefix, line, col, crate)
+local function complete_crates(name, crate, cursor)
+    -- TODO: compute prefix
+    local prefix_len = cursor.col - name.text_range.start_col
+    local prefix = name.text:sub(1, prefix_len)
+
     if #prefix < state.cfg.completion.crates.min_chars then
         return
     end
@@ -218,7 +242,7 @@ local function complete_crates(buf, prefix, line, col, crate)
         ---@type number?
         local transaction
         if state.cfg.search_indicator then
-            transaction = ui.show_search_indicator(buf, line)
+            transaction = ui.show_search_indicator(name.text_range.buf, name.text_range.start_row)
         end
 
         ---@type ApiCrateSummary[]?, boolean?
@@ -243,7 +267,7 @@ local function complete_crates(buf, prefix, line, col, crate)
         search = state.search_cache.searches[prefix]
 
         if transaction then
-            cancelled = ui.hide_search_indicator(buf, transaction)
+            cancelled = ui.hide_search_indicator(name.text_range.buf, transaction)
             if cancelled then
                 return
             end
@@ -265,24 +289,27 @@ local function complete_crates(buf, prefix, line, col, crate)
         if crate.vers then
             additionalTextEdits = function(version)
                 local parsed = semver.parse_version(version)
-                local text = edit.version_text(crate, parsed)
+                local text = edit.version_text(parsed, nil, crate.vers)
                 return { {
-                    range = crate.vers.col:range(crate.vers.line),
+                    range = lsp_range(crate.vers.value.text_range),
                     newText = text,
                 } }
             end
         else
             if crate.syntax == TomlCrateSyntax.TABLE then
                 itemDefaults.insertTextFormat = InsertTextFormat.SNIPPET
-                itemDefaults.editRange = Span.new(col.s, crate.section.header_col.e):range(line)
+                local edit_start = util.range_start(name.literal_range)
+                local edit_end = util.range_end(crate.section.header_range)
+                itemDefaults.editRange = lsp_range(vim.range(edit_start, edit_end))
                 insertText = function(name, version)
                     return ('%s]\nversion = "${1:%s}"'):format(name, version)
                 end
             elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
-                local vers_line, vers_col = edit.insert_pos(crate, "vers")
+                local range, preceeding = edit.inline_table_insert_pos(crate, "vers")
+                assert(preceeding == false)
                 additionalTextEdits = function(version)
                     return { {
-                        range = Span.new(vers_col, vers_col):range(vers_line),
+                        range = lsp_range(range),
                         newText = string.format(' version = "%s",', version),
                     } }
                 end
@@ -292,7 +319,7 @@ local function complete_crates(buf, prefix, line, col, crate)
         end
     else
         itemDefaults.insertTextFormat = InsertTextFormat.SNIPPET
-        itemDefaults.editRange = col:range(line)
+        itemDefaults.editRange = lsp_range(name.literal_range)
         insertText = function(name, version)
             return ('%s = "${1:%s}"'):format(name, version)
         end
@@ -334,74 +361,67 @@ local function complete()
         return
     end
 
-    local line, col = util.cursor_pos()
-    local _, crate = util.get_crate_on_line(buf, line)
+    local cursor = util.cursor_pos()
 
+    -- Working crate name completion.
     if state.cfg.completion.crates.enabled then
         local working_crates = state.buf_cache[buf].working_crates
         for _, wcrate in ipairs(working_crates) do
-            if wcrate and wcrate.col:moved(0, 1):contains(col) and line == wcrate.line then
-                local prefix = wcrate.name:sub(1, col - wcrate.col.s)
-                return complete_crates(buf, prefix, wcrate.line, wcrate.col, nil);
+            if contains_cursor(wcrate.name.text_range, cursor) then
+                return complete_crates(wcrate.name, nil, cursor);
             end
         end
     end
 
+    local _, crate = util.get_crate_at(cursor)
     if not crate then
         return
     end
 
+    local pkg = crate:package()
+
+    -- Crate name completion for existing crates.
     if state.cfg.completion.crates.enabled then
-        local pkg_line, pkg_col = crate:package_pos()
-        if pkg_line == line and pkg_col:moved(0, 1):contains(col) then
-            local prefix = crate:package():sub(1, col - pkg_col.s)
-            return complete_crates(buf, prefix, line, pkg_col, crate);
+        if contains_cursor(pkg.text_range, cursor) then
+            return complete_crates(pkg, crate, cursor);
         end
     end
 
-    local api_crate = state.api_cache[crate:package()]
+    local api_crate = state.api_cache[pkg.text]
 
-    if not api_crate and api.is_fetching_crate(crate:package()) then
-        local _api_crate, cancelled = api.await_crate(crate:package())
-
+    -- Crate version completion.
+    if not api_crate and api.is_fetching_crate(pkg.text) then
+        local _api_crate, cancelled = api.await_crate(pkg.text)
         if cancelled or buf ~= util.current_buf() then
             return
         end
 
-        line, col = util.cursor_pos()
-        _, crate = util.get_crate_on_line(buf, line)
+        cursor = util.cursor_pos()
+        _, crate = util.get_crate_at(cursor)
         if not crate then
             return
         end
+        pkg = crate:package()
 
-        api_crate = state.api_cache[crate:package()]
+        api_crate = state.api_cache[pkg.text]
     end
 
     if not api_crate then
         return
     end
 
-    if crate.vers and crate.vers.line == line and crate.vers.col:moved(0, 1):contains(col) then
+    -- Crate feature completion.
+    if crate.vers and contains_cursor(crate.vers.value.text_range, cursor) then
         return complete_versions(crate, api_crate.versions)
-    elseif crate.feat and toml.feat_contains_line(crate.feat, line) then
-        for _, f in ipairs(crate.feat.items) do
-            if f.line == line and f.col:moved(0, 1):contains(col) then
-                return complete_features(crate, f, api_crate.versions)
+    elseif crate.feat and contains_cursor(crate.feat.value.literal_range, cursor) then
+        for _, cf in crate:feat_iter() do
+            if contains_cursor(cf.value.text_range, cursor) then
+                return complete_features(crate, cf.value.quote, api_crate.versions)
             end
         end
+
         -- New array element, not a replacement of an existing quoted name.
-        local list = complete_features(crate, { quote = { s = '"', e = '"' } }, api_crate.versions)
-        if list then
-            for _, item in ipairs(list.items) do
-                local name = item.insertText or item.label
-                if state.cfg.completion.insert_closing_quote then
-                    item.insertText = '"' .. name .. '"'
-                else
-                    item.insertText = '"' .. name
-                end
-            end
-        end
-        return list
+        return complete_features(crate, nil, api_crate.versions)
     end
 end
 
