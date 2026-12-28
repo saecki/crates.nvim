@@ -40,7 +40,7 @@ local function section_diagnostic(section, kind, severity, scope, data, message_
     })
 
     if scope == SectionScope.HEADER then
-        d.range = section.header_range
+        d.range = section.header.range
     end
 
     return d
@@ -100,7 +100,7 @@ local function feat_diagnostic(feat, kind, severity, data)
 end
 
 ---@param manifest CargoManifest
----@param diags TomlDiag[]
+---@param diags ParserDiag[]
 ---@return table<string,CargoCrate>
 ---@return CratesDiagnostic[]
 function M.process_manifest(manifest, diags)

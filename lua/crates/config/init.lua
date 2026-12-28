@@ -141,6 +141,14 @@ entry(M.schema, {
     ]],
 })
 entry(M.schema, {
+    name = "insert_closing_delimiter",
+    type = BOOLEAN_TYPE,
+    default = true,
+    description = [[
+        Insert a closing brace or bracket when editing an unclosed inline-table or array.
+    ]],
+})
+entry(M.schema, {
     name = "autoload",
     type = BOOLEAN_TYPE,
     default = true,

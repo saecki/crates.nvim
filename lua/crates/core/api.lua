@@ -380,18 +380,18 @@ function M.parse_crate(index_json_str, meta_json)
         insert_features(json.features)
         insert_features(features2)
 
-        -- sort features
-        table.sort(version.features.list, sort_features)
-
         -- add missing default feature
         if not version.features.map["default"] then
             local feature = {
                 name = "default",
                 members = {},
             }
-            table.insert(version.features.list, feature)
+            table.insert(version.features.list, 1, feature)
             version.features.map["default"] = feature
         end
+
+        -- sort features
+        table.sort(version.features.list, sort_features)
 
         -- add optional dependencies as features
         for _, d in ipairs(version.deps) do

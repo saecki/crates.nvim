@@ -8,6 +8,7 @@
 ---@field remove_enabled_default_features boolean
 ---@field remove_empty_features boolean
 ---@field insert_closing_quote boolean
+---@field insert_closing_delimiter boolean
 ---@field autoload boolean
 ---@field autoupdate boolean
 ---@field autoupdate_throttle integer
@@ -237,6 +238,7 @@
 ---@field public remove_enabled_default_features? boolean
 ---@field public remove_empty_features? boolean
 ---@field public insert_closing_quote? boolean
+---@field public insert_closing_delimiter? boolean
 ---@field public autoload? boolean
 ---@field public autoupdate? boolean
 ---@field public autoupdate_throttle? integer

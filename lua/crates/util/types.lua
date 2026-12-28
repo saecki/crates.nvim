@@ -218,6 +218,15 @@ function LineRange:len()
     return self.end_row - self.start_row
 end
 
+---Convert the line range to a range.
+---
+---@param start_offset integer
+---@param end_offset integer
+---@return LineRange
+function LineRange:offset(start_offset, end_offset)
+    return LineRange.new(self.buf, self.start_row + start_offset, self.end_row + end_offset)
+end
+
 ---@class ColRange
 ---@field s integer -- 0-indexed inclusive
 ---@field e integer -- 0-indexed exclusive
