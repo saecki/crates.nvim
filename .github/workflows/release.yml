@@ -14,7 +14,7 @@ jobs:
     env:
       RELEASE_VERSION: 'v${{ github.event.inputs.version_name }}'
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Install neovim
       uses: rhysd/action-setup-vim@v1
