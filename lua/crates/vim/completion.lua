@@ -1,15 +1,12 @@
-local api = require("crates.api")
-local async = require("crates.async")
 local core = require("crates.core")
-local edit = require("crates.edit")
-local semver = require("crates.semver")
-local state = require("crates.state")
-local toml = require("crates.toml")
-local TomlCrateSyntax = toml.CrateSyntax
-local ui = require("crates.ui")
+local api = require("crates.core.api")
+local state = require("crates.core.state")
+local ui = require("crates.core.ui")
+local semver = require("crates.fmt.semver")
+local toml = require("crates.fmt.toml")
+local async = require("crates.util.async")
+local edit = require("crates.util.edit")
 local util = require("crates.util")
-
-
 
 ---@class CompletionSource
 local M = {}
@@ -296,7 +293,7 @@ local function complete_crates(name, crate, cursor)
                 } }
             end
         else
-            if crate.syntax == TomlCrateSyntax.TABLE then
+            if crate.syntax == toml.CrateSyntax.TABLE then
                 itemDefaults.insertTextFormat = InsertTextFormat.SNIPPET
                 local edit_start = util.range_start(name.literal_range)
                 local edit_end = util.range_end(crate.section.header_range)
@@ -304,7 +301,7 @@ local function complete_crates(name, crate, cursor)
                 insertText = function(name, version)
                     return ('%s]\nversion = "${1:%s}"'):format(name, version)
                 end
-            elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+            elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
                 local range, preceeding = edit.inline_table_insert_pos(crate, "vers")
                 assert(preceeding == false)
                 additionalTextEdits = function(version)
@@ -313,7 +310,7 @@ local function complete_crates(name, crate, cursor)
                         newText = string.format(' version = "%s",', version),
                     } }
                 end
-            else -- crate.syntax == TomlCrateSyntax.PLAIN
+            else -- crate.syntax == toml.CrateSyntax.PLAIN
                 error("unreachable")
             end
         end

@@ -1,12 +1,10 @@
-local semver = require("crates.semver")
-local state = require("crates.state")
-local toml = require("crates.toml")
-local TomlCrateSyntax = toml.CrateSyntax
-local types = require("crates.types")
-local Cond = types.Cond
-local LineRange = types.LineRange
-local SemVer = types.SemVer
+local state = require("crates.core.state")
+local semver = require("crates.fmt.semver")
+local SemVer = semver.SemVer
+local toml = require("crates.fmt.toml")
 local util = require("crates.util")
+local types = require("crates.util.types")
+local LineRange = types.LineRange
 
 local M = {}
 
@@ -199,11 +197,11 @@ function M.remove_entry(crate, key)
     ---@type TomlEntry
     local entry = assert(crate[key])
 
-    if crate.syntax == TomlCrateSyntax.TABLE then
+    if crate.syntax == toml.CrateSyntax.TABLE then
         remove_table_entry(entry)
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         remove_inline_table_entry(crate, entry)
-    else -- crate.syntax == TomlCrateSyntax.PLAIN then
+    else -- crate.syntax == toml.CrateSyntax.PLAIN then
         error("unreachable")
     end
 end
@@ -220,15 +218,15 @@ local function insert_version(crate, text)
         return
     end
 
-    if crate.syntax == TomlCrateSyntax.TABLE then
+    if crate.syntax == toml.CrateSyntax.TABLE then
         local lines = crate:lines()
         lines.end_row = lines.start_row
         M.replace_lines(lines, { 'version = "' .. text .. '"' })
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         -- TODO: handle multi-line inline-tables
         local range = M.inline_table_insert_pos(crate, "vers")
         M.replace_range(range, ' version = "' .. text .. '",')
-    else     -- crate.syntax == TomlCrateSyntax.PLAIN
+    else     -- crate.syntax == toml.CrateSyntax.PLAIN
         error("unreachable")
     end
 end
@@ -263,10 +261,10 @@ function M.smart_version_text(version, prev_vers)
     local pos = 1
     local text = ""
     for _, r in ipairs(prev_vers.reqs) do
-        if r.cond == Cond.EQ then
+        if r.cond == semver.Cond.EQ then
             local v = req_version_like(r, version)
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
-        elseif r.cond == Cond.WL then
+        elseif r.cond == semver.Cond.WL then
             if version.pre then
                 text = text .. string.sub(old_text, pos, r.vers_col.s) .. version:display_req()
             else
@@ -278,16 +276,16 @@ function M.smart_version_text(version, prev_vers)
                 local after = string.sub(old_text, r.vers_col.e + 1, r.cond_col.e)
                 text = text .. before .. v:display_req() .. after
             end
-        elseif r.cond == Cond.TL then
+        elseif r.cond == semver.Cond.TL then
             local v = req_version_like(r, version)
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
-        elseif r.cond == Cond.CR then
+        elseif r.cond == semver.Cond.CR then
             local v = req_version_like(r, version)
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
-        elseif r.cond == Cond.BL then
+        elseif r.cond == semver.Cond.BL then
             local v = req_version_like(r, version)
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
-        elseif r.cond == Cond.LT and not semver.matches_requirement(version, r) then
+        elseif r.cond == semver.Cond.LT and not semver.matches_requirement(version, r) then
             local v = SemVer.new({
                 major = version.major,
                 minor = r.vers.minor and version.minor or nil,
@@ -303,7 +301,7 @@ function M.smart_version_text(version, prev_vers)
             end
 
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v:display_req()
-        elseif r.cond == Cond.LE and not semver.matches_requirement(version, r) then
+        elseif r.cond == semver.Cond.LE and not semver.matches_requirement(version, r) then
             ---@type SemVer
             local v
 
@@ -321,7 +319,7 @@ function M.smart_version_text(version, prev_vers)
             end
 
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v:display_req()
-        elseif r.cond == Cond.GT and not semver.matches_requirement(version, r) then
+        elseif r.cond == semver.Cond.GT and not semver.matches_requirement(version, r) then
             local v = SemVer.new({
                 major = r.vers.major and version.major or nil,
                 minor = r.vers.minor and version.minor or nil,
@@ -348,7 +346,7 @@ function M.smart_version_text(version, prev_vers)
             end
 
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v:display_req()
-        elseif r.cond == Cond.GE and not semver.matches_requirement(version, r) then
+        elseif r.cond == semver.Cond.GE and not semver.matches_requirement(version, r) then
             local v = req_version_like(r, version)
             text = text .. string.sub(old_text, pos, r.vers_col.s) .. v
         else
@@ -429,11 +427,11 @@ function M.use_git_source(crate, repo_url)
     end
 
     local text = 'git = "' .. repo_url .. '"'
-    if crate.syntax == TomlCrateSyntax.TABLE then
+    if crate.syntax == toml.CrateSyntax.TABLE then
         M.replace_lines(LineRange.from_range(crate.vers.range), { text })
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         M.replace_range(crate.vers.range, text)
-    elseif crate.syntax == TomlCrateSyntax.PLAIN then
+    elseif crate.syntax == toml.CrateSyntax.PLAIN then
         text = "{ " .. text .. " }"
         M.replace_range(crate.vers.value.literal_range, text)
     else
@@ -485,10 +483,10 @@ function M.enable_feature(crate, feature)
         return
     end
 
-    if crate.syntax == TomlCrateSyntax.TABLE then
+    if crate.syntax == toml.CrateSyntax.TABLE then
         local lines = M.table_insert_line(crate, "feat")
         M.replace_lines(lines, { "features = [" .. t .. "]" })
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         -- TODO: handle multi-line inline-tables
         local range, preceeding = M.inline_table_insert_pos(crate, "feat")
         local text = " features = [" .. t .. "]"
@@ -498,7 +496,7 @@ function M.enable_feature(crate, feature)
             text = text .. ","
         end
         M.replace_range(range, text)
-    elseif crate.syntax == TomlCrateSyntax.PLAIN then
+    elseif crate.syntax == toml.CrateSyntax.PLAIN then
         t = ", features = [" .. t .. "] }"
         local vers_start = util.range_start(crate.vers.value.literal_range)
         local vers_end = util.range_end(crate.vers.value.literal_range)
@@ -551,10 +549,10 @@ local function disable_def_features(crate)
         return
     end
 
-    if crate.syntax == TomlCrateSyntax.TABLE then
+    if crate.syntax == toml.CrateSyntax.TABLE then
         local lines = M.table_insert_line(crate, "def")
         M.replace_lines(lines, { "default-features = false" })
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         -- TODO: Handle multi-line tables, just like multi-line features.
         local range, preceeding = M.inline_table_insert_pos(crate, "def")
         local text = ", default-features = false"
@@ -562,7 +560,7 @@ local function disable_def_features(crate)
             text = "default-features = false, "
         end
         M.replace_range(range, text)
-    elseif crate.syntax == TomlCrateSyntax.PLAIN then
+    elseif crate.syntax == toml.CrateSyntax.PLAIN then
         do
             local t = ", default-features = false }"
             if not crate.vers.value.quote.e then
@@ -599,7 +597,7 @@ end
 
 ---@param crate TomlCrate
 function M.expand_plain_crate_to_inline_table(crate)
-    if crate.syntax ~= TomlCrateSyntax.PLAIN then
+    if crate.syntax ~= toml.CrateSyntax.PLAIN then
         return
     end
 
@@ -618,7 +616,7 @@ end
 
 ---@param crate TomlCrate
 function M.extract_crate_into_table(crate)
-    if crate.syntax == TomlCrateSyntax.TABLE then
+    if crate.syntax == toml.CrateSyntax.TABLE then
         return
     end
 
@@ -627,11 +625,11 @@ function M.extract_crate_into_table(crate)
         crate.section:display(crate.explicit_name.text),
     }
 
-    if crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    if crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         for _, entry in ipairs(crate.entries) do
             vim.list_extend(new, M.get_range(entry.range))
         end
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         table.insert(new, 'version = "' .. crate.vers.value.text .. '"')
     else
         error("unreachable")

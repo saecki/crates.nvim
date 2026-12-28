@@ -1,11 +1,88 @@
-local types = require("crates.types")
-local Cond = types.Cond
-local SemVer = types.SemVer
+local types = require("crates.util.types")
 local ColRange = types.ColRange
 
 -- TODO: rewrite parser to work more like the TOML parser.
 
 local M = {}
+
+---@class Requirement
+---@field cond Cond
+---@field cond_col ColRange -- Relative to the version requirement start
+---@field vers SemVer
+---@field vers_col ColRange
+
+---@class SemVer
+---@field major integer?
+---@field minor integer?
+---@field patch integer?
+---@field pre string?
+---@field meta string?
+local SemVer = {}
+M.SemVer = SemVer
+
+---@param obj SemVer
+---@return SemVer
+function SemVer.new(obj)
+    return setmetatable(obj, { __index = SemVer })
+end
+
+---Display the full verison *without* the build-metadata
+---@return string
+function SemVer:display_req()
+    local text = ""
+    if self.major then
+        text = text .. self.major
+    end
+
+    if self.minor then
+        text = text .. "." .. self.minor
+    end
+
+    if self.patch then
+        text = text .. "." .. self.patch
+    end
+
+    if self.pre then
+        text = text .. "-" .. self.pre
+    end
+
+    return text
+end
+
+---@return string
+function SemVer:display()
+    local text = self:display_req()
+
+    if self.meta then
+        text = text .. "+" .. self.meta
+    end
+
+    return text
+end
+
+-- See: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#version-requirement-syntax
+---@enum Cond
+local Cond = {
+    -- `=` equals
+    EQ = 1,
+    -- `<` less than
+    LT = 2,
+    -- `<=` less than or equals
+    LE = 3,
+    -- `>` greater than
+    GT = 4,
+    -- `>=` greater than or equals
+    GE = 5,
+    -- `^` caret
+    CR = 6,
+    -- `~` tilde
+    TL = 7,
+    -- `*` wildcard
+    WL = 8,
+    -- blank (no explicit condition), equivalent to caret
+    BL = 9,
+}
+M.Cond = Cond
 
 ---@param str string
 ---@return SemVer

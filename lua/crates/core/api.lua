@@ -1,8 +1,8 @@
-local semver = require("crates.semver")
-local state = require("crates.state")
-local time = require("crates.time")
+local state = require("crates.core.state")
+local semver = require("crates.fmt.semver")
+local time = require("crates.fmt.time")
 local DateTime = time.DateTime
-local types = require("crates.types")
+local types = require("crates.util.types")
 local ApiFeatures = types.ApiFeatures
 local ApiDependencyKind = types.ApiDependencyKind
 

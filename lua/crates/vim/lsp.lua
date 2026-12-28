@@ -1,8 +1,8 @@
-local actions = require("crates.actions")
-local completion = require("crates.completion")
-local popup = require("crates.popup")
-local state = require("crates.state")
+local state = require("crates.core.state")
 local util = require("crates.util")
+local actions = require("crates.vim.actions")
+local completion = require("crates.vim.completion")
+local popup = require("crates.vim.popup")
 
 local M = {
     id = nil,

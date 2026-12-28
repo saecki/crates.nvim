@@ -1,7 +1,7 @@
-local semver = require("crates.semver")
-local types = require("crates.types")
-local LineRange = types.LineRange
+local semver = require("crates.fmt.semver")
 local util = require("crates.util")
+local types = require("crates.util.types")
+local LineRange = types.LineRange
 
 local M = {}
 
@@ -70,7 +70,7 @@ local SectionKind = {
     DEV = 2,
     BUILD = 3,
 }
-M.TomlSectionKind = SectionKind
+M.SectionKind = SectionKind
 
 ---@param obj TomlSection
 ---@return TomlSection

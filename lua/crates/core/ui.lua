@@ -1,5 +1,5 @@
-local state = require("crates.state")
-local types = require("crates.types")
+local state = require("crates.core.state")
+local types = require("crates.util.types")
 local MatchKind = types.MatchKind
 
 ---@class Ui

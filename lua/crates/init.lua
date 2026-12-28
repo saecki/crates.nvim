@@ -1,12 +1,12 @@
-local actions = require("crates.actions")
-local async = require("crates.async")
-local command = require("crates.command")
 local config = require("crates.config")
 local core = require("crates.core")
-local highlight = require("crates.highlight")
-local popup = require("crates.popup")
-local state = require("crates.state")
+local state = require("crates.core.state")
 local util = require("crates.util")
+local async = require("crates.util.async")
+local actions = require("crates.vim.actions")
+local command = require("crates.vim.command")
+local highlight = require("crates.vim.highlight")
+local popup = require("crates.vim.popup")
 
 local function attach()
     if state.cfg.lsp.enabled then

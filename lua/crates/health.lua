@@ -1,6 +1,6 @@
 local M = {}
 
-local state = require("crates.state")
+local state = require("crates.core.state")
 
 local IS_WIN = vim.api.nvim_call_function("has", { "win32" }) == 1
 

@@ -1,14 +1,13 @@
-local popup = require("crates.popup.common")
-local popup_crate = require("crates.popup.crate")
-local popup_deps = require("crates.popup.dependencies")
-local popup_feat = require("crates.popup.features")
-local popup_vers = require("crates.popup.versions")
-local state = require("crates.state")
-local toml = require("crates.toml")
-local TomlCrateSyntax = toml.CrateSyntax
-local types = require("crates.types")
-local LineRange = types.LineRange
+local state = require("crates.core.state")
+local toml = require("crates.fmt.toml")
 local util = require("crates.util")
+local types = require("crates.util.types")
+local LineRange = types.LineRange
+local popup = require("crates.vim.popup.common")
+local popup_crate = require("crates.vim.popup.crate")
+local popup_deps = require("crates.vim.popup.dependencies")
+local popup_feat = require("crates.vim.popup.features")
+local popup_vers = require("crates.vim.popup.versions")
 
 local M = {}
 
@@ -68,13 +67,13 @@ local function line_crate_info()
         info.pref = popup.Type.FEATURE_DETAILS
     end
 
-    if crate.syntax == TomlCrateSyntax.PLAIN then
+    if crate.syntax == toml.CrateSyntax.PLAIN then
         if crate.vers.value.literal_range:has(cursor) then
             versions_info()
         else
             -- crate_info()
         end
-    elseif crate.syntax == TomlCrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
         if crate.vers and crate.vers.range:has(cursor) then
             versions_info()
         elseif crate.feat and crate.feat.range:has(cursor) then
@@ -84,7 +83,7 @@ local function line_crate_info()
         else
             -- crate_info()
         end
-    elseif crate.syntax == TomlCrateSyntax.TABLE then
+    elseif crate.syntax == toml.CrateSyntax.TABLE then
         if crate.vers and cursor.row == crate.vers.range.start_row then
             versions_info()
         elseif crate.feat and LineRange.from_range(crate.feat.range):has(cursor.row) then

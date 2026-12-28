@@ -1,9 +1,8 @@
-local edit = require("crates.edit")
+local state = require("crates.core.state")
+local toml = require("crates.fmt.toml")
 local util = require("crates.util")
-local state = require("crates.state")
-local toml = require("crates.toml")
-local TomlCrateSyntax = toml.CrateSyntax
-local types = require("crates.types")
+local edit = require("crates.util.edit")
+local types = require("crates.util.types")
 local CratesDiagnosticKind = types.CratesDiagnosticKind
 
 local M = {}
@@ -285,13 +284,13 @@ function M.get_actions()
         end
 
         -- refactorings
-        if crate.syntax == TomlCrateSyntax.PLAIN then
+        if crate.syntax == toml.CrateSyntax.PLAIN then
             table.insert(actions, {
                 name = "expand crate to inline table",
                 action = M.expand_plain_crate_to_inline_table,
             })
         end
-        if crate.syntax ~= TomlCrateSyntax.TABLE then
+        if crate.syntax ~= toml.CrateSyntax.TABLE then
             table.insert(actions, {
                 name = "extract crate into table",
                 action = M.extract_crate_into_table,

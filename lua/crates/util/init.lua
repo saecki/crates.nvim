@@ -1,5 +1,5 @@
-local semver = require("crates.semver")
-local state = require("crates.state")
+local state = require("crates.core.state")
+local semver = require("crates.fmt.semver")
 
 local M = {}
 
