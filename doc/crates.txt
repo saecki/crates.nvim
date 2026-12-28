@@ -325,47 +325,6 @@ And here are the same ones in vimscript.
     nnoremap <silent> <leader>cC :lua require("crates").open_crates_io()<cr>
     nnoremap <silent> <leader>cL :lua require("crates").open_lib_rs()<cr>
 <
-
-To integrate the crates popup in an idiomatic way into your configuration, you
-might want to use one of the following snippets for contextual documentation.
-
-NOTE: If you're using the in-process language server and |crates-config-lsp-hover|
-is enabled, this isn't necessary.
-
-How you might integrate `show_popup` into your `init.lua`.
->lua
-    local function show_documentation()
-        local filetype = vim.bo.filetype
-        if filetype == "vim" or filetype == "help" then
-            vim.cmd('h '..vim.fn.expand('<cword>'))
-        elseif filetype == "man" then
-            vim.cmd('Man '..vim.fn.expand('<cword>'))
-        elseif vim.fn.expand('%:t') == 'Cargo.toml' and require('crates').popup_available() then
-            require('crates').show_popup()
-        else
-            vim.lsp.buf.hover()
-        end
-    end
-
-    vim.keymap.set('n', 'K', show_documentation, { silent = true })
-<
-
-How you might integrate `show_popup` into your `init.vim`.
->vim
-    nnoremap <silent> K :call <SID>show_documentation()<cr>
-    function! s:show_documentation()
-        if (index(["vim","help"], &filetype) >= 0)
-            execute "h ".expand("<cword>")
-        elseif (&filetype == "man")
-            execute "Man ".expand("<cword>")
-        elseif (expand("%:t") == "Cargo.toml" && luaeval("require('crates').popup_available()"))
-            lua require("crates").show_popup()
-        else
-            lua vim.lsp.buf.hover()
-        endif
-    endfunction
-<
-
 ==============================================================================
 FUNCTIONS                                                   *crates-functions*
 

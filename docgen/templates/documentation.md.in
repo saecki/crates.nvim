@@ -28,24 +28,28 @@ Documentation for `crates.nvim` `<VERSION>`
 # Setup
 
 ## In-process language server
-The in-process langauge server is disabled by default. It can be enabled
-to support completions, code actions, and hover.
+The in-process langauge server is enabled by default. Its individual features
+can be disabled individually or the server can be disabled completely.
 
-Enable the in-process language server in the setup and select whether to enable
-code actions, auto completion and hover. The `on_attach` function, or the `LspAttach`
-autocmd can be used to setup key mappings, just like for other language servers.
+Dependning on your LSP setup, you might need to provide an `on_attach` function.
+If you can rely on the `LspAttach` autocmd, that works as well.
+
+Here are the relevant configuration options:
 ```lua
 require("crates").setup {
     ...
     lsp = {
         enabled = true,
-        on_attach = function(client, bufnr)
-            -- the same on_attach function as for your other language servers
-            -- can be ommited if you're using the `LspAttach` autocmd
-        end,
+        name = "crates.nvim",
+
+        -- Features that can be disabled individually.
         actions = true,
         completion = true,
         hover = true,
+
+        -- The same `on_attach` function as for your other language servers.
+        -- Can be ommited if you're using the `LspAttach` autocmd.
+        on_attach = function(client, bufnr) ... end,
     },
 }
 ```
@@ -56,14 +60,14 @@ Auto completion works through the [in-process language server](#in-process-langu
 ### Crate name completion
 
 Crate names of dependencies can be completed from searches on `crates.io`.
-This has to be enabled seperately:
 
+Here are the relevant configuration options:
 ```lua
 require("crates").setup {
     ...
     completion = {
         crates = {
-            enabled = true -- Disabled by default
+            enabled = true -- Enabled by default
             max_results = 8 -- The maximum number of search results to display
             min_chars = 3 -- The minimum number of charaters to type before completions begin appearing
         }
@@ -71,7 +75,35 @@ require("crates").setup {
 }
 ```
 
-### [nvim-cmp](https://github.com/hrsh7th/nvim-cmp) source
+### [blink.cmp](https://github.com/Saghen/blink.cmp) custom kinds
+
+Custom completion kinds are enabled by default and icons can be changes.
+The defaults kind names and highlight groups are as follows:
+```lua
+require("crates").setup {
+    ...
+    completion = {
+        ...
+        blink = {
+            use_custom_kind = true,
+            kind_text = {
+                version = "Version",
+                feature = "Feature",
+            },
+            kind_highlight = {
+                version = "BlinkCmpKindVersion",
+                feature = "BlinkCmpKindFeature",
+            },
+            kind_icon = {
+                version = " ",
+                feature = " ",
+            },
+        },
+    },
+}
+```
+
+### [nvim-cmp](https://github.com/hrsh7th/nvim-cmp) custom kinds
 
 Custom completion kinds are enabled by default, but icons need to be specified
 manually. The default kind names and highlight groups are as follows:
@@ -203,23 +235,6 @@ Some examples of key mappings.
 
 ```vim
 <SHARED:keymaps.vim>
-```
-</details>
-
-## Show appropriate documentation in `Cargo.toml`
-> [!NOTE]
-> If you're using the in-process language server and `lsp.hover` is enabled, this isn't necessary.
-
-How you might integrate `show_popup` into your `init.lua`.
-```lua
-<SHARED:show_docs.lua>
-```
-
-<details>
-<summary>How you might integrate `show_popup` into your `init.vim`.</summary>
-
-```vim
-<SHARED:show_docs.vim>
 ```
 </details>
 
