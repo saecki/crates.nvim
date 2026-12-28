@@ -255,12 +255,12 @@ For more information about individual config options see |crates-config|.
             namespace = "crates",
         },
         lsp = {
-            enabled = false,
+            enabled = true,
             name = "crates.nvim",
             on_attach = function(client, bufnr) end,
-            actions = false,
-            completion = false,
-            hover = false,
+            actions = true,
+            completion = true,
+            hover = true,
         },
     }
 <
@@ -1572,7 +1572,7 @@ lsp                                                        *crates-config-lsp*
 
 
 lsp.enabled                                        *crates-config-lsp-enabled*
-    Type: `boolean`, Default: `false`
+    Type: `boolean`, Default: `true`
 
     Whether to enable the in-process language server.
 
@@ -1594,19 +1594,19 @@ lsp.on_attach                                    *crates-config-lsp-on_attach*
 
 
 lsp.actions                                        *crates-config-lsp-actions*
-    Type: `boolean`, Default: `false`
+    Type: `boolean`, Default: `true`
 
     Whether to enable the `codeActionProvider` capability.
 
 
 lsp.completion                                  *crates-config-lsp-completion*
-    Type: `boolean`, Default: `false`
+    Type: `boolean`, Default: `true`
 
     Whether to enable the `completionProvider` capability.
 
 
 lsp.hover                                            *crates-config-lsp-hover*
-    Type: `boolean`, Default: `false`
+    Type: `boolean`, Default: `true`
 
     Whether to enable the `hover` capability.
 

@@ -1647,7 +1647,7 @@ local schema_lsp = section_entry(M.schema, {
 entry(schema_lsp, {
     name = "enabled",
     type = BOOLEAN_TYPE,
-    default = false,
+    default = true,
     description = [[
         Whether to enable the in-process language server.
     ]],
@@ -1679,7 +1679,7 @@ entry(schema_lsp, {
 entry(schema_lsp, {
     name = "actions",
     type = BOOLEAN_TYPE,
-    default = false,
+    default = true,
     description = [[
         Whether to enable the `codeActionProvider` capability.
     ]],
@@ -1687,7 +1687,7 @@ entry(schema_lsp, {
 entry(schema_lsp, {
     name = "completion",
     type = BOOLEAN_TYPE,
-    default = false,
+    default = true,
     description = [[
         Whether to enable the `completionProvider` capability.
     ]],
@@ -1695,7 +1695,7 @@ entry(schema_lsp, {
 entry(schema_lsp, {
     name = "hover",
     type = BOOLEAN_TYPE,
-    default = false,
+    default = true,
     description = [[
         Whether to enable the `hover` capability.
     ]],
