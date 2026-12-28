@@ -219,7 +219,6 @@ For more information about individual config options see |crates-config|.
                 yanked = "  yanked ",
             },
             cmp = {
-                enabled = false,
                 use_custom_kind = true,
                 kind_text = {
                     version = "Version",
@@ -229,10 +228,6 @@ For more information about individual config options see |crates-config|.
                     version = "CmpItemKindVersion",
                     feature = "CmpItemKindFeature",
                 },
-            },
-            coq = {
-                enabled = false,
-                name = "crates.nvim",
             },
             blink = {
                 use_custom_kind = true,
@@ -254,10 +249,6 @@ For more information about individual config options see |crates-config|.
                 min_chars = 3,
                 max_results = 8,
             },
-        },
-        null_ls = {
-            enabled = false,
-            name = "crates.nvim",
         },
         neoconf = {
             enabled = false,
@@ -1410,19 +1401,6 @@ completion.cmp                                  *crates-config-completion-cmp*
     Configuration options for the |nvim-cmp| completion source.
 
 
-completion.cmp.enabled                  *crates-config-completion-cmp-enabled*
-    DEPRECATED: The nvim-cmp source will be removed soon. Use the in-process language server instead.
-    Type: `boolean`, Default: `false`
-
-    Whether to load and register the |nvim-cmp| source.
-
-    NOTE: Ignored if |crates-config-autoload| is disabled.
-    You may manually register it, after |nvim-cmp| has been loaded.
-    >
-        require("crates.completion.cmp").setup()
-    <
-
-
 completion.cmp.use_custom_kind  *crates-config-completion-cmp-use_custom_kind*
     Type: `boolean`, Default: `true`
 
@@ -1467,25 +1445,6 @@ completion.cmp.kind_highlight.feature
     Type: `string`, Default: `"CmpItemKindFeature"`
 
     Highlight group used for the feature kind text in the |nvim-cmp| completion menu.
-
-
-completion.coq                                  *crates-config-completion-coq*
-    Section type: `CoqConfig`
-
-    Configuration options for the |coq_nvim| completion source.
-
-
-completion.coq.enabled                  *crates-config-completion-coq-enabled*
-    DEPRECATED: The coq_nvim source will be removed soon. Use the in-process language server instead.
-    Type: `boolean`, Default: `false`
-
-    Whether to load and register the |coq_nvim| source.
-
-
-completion.coq.name                        *crates-config-completion-coq-name*
-    Type: `string`, Default: `"crates.nvim"`
-
-    The source name displayed by |coq_nvim|.
 
 
 completion.blink                              *crates-config-completion-blink*
@@ -1586,30 +1545,6 @@ completion.crates.max_results    *crates-config-completion-crates-max_results*
 
     The maximum number of visible results when attempting to
     complete a crate name.
-
-
-src                                                        *crates-config-src*
-    DEPRECATED: This will be ignored.
-    Please use |crates-config-completion| instead.
-null_ls                                                *crates-config-null_ls*
-    DEPRECATED: The null-ls source will be removed soon. Use the in-process language server instead.
-    Section type: `NullLsConfig`
-
-    Configuration options for null-ls.nvim actions.
-
-
-null_ls.enabled                                *crates-config-null_ls-enabled*
-    DEPRECATED: The null-ls source will be removed soon. Use the in-process language server instead.
-    Type: `boolean`, Default: `false`
-
-    Whether to register the |null-ls.nvim| source.
-
-
-null_ls.name                                      *crates-config-null_ls-name*
-    DEPRECATED: The null-ls source will be removed soon. Use the in-process language server instead.
-    Type: `string`, Default: `"crates.nvim"`
-
-    The |null-ls.nvim| name.
 
 
 neoconf                                                *crates-config-neoconf*

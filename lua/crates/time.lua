@@ -21,17 +21,16 @@ function DateTime.parse_rfc_3339(str)
 
     local year, month, day, hour, minute, second, offset, offset_hour, offset_minute = str:match(pat)
     if year then
-        ---@type integer, integer
-        local h, m
+        local h = tonumber(hour)
+        local m = tonumber(minute)
         if offset == "+" then
-            h = tonumber(hour) + tonumber(offset_hour)
-            m = tonumber(minute) + tonumber(offset_minute)
+            h = h + tonumber(offset_hour)
+            m = h + tonumber(offset_minute)
         elseif offset == "-" then
-            h = tonumber(hour) - tonumber(offset_hour)
-            m = tonumber(minute) - tonumber(offset_minute)
+            h = h - tonumber(offset_hour)
+            m = m - tonumber(offset_minute)
         elseif offset == 'Z' then
-            h = tonumber(hour)
-            m = tonumber(minute)
+            -- no offset
         end
         return DateTime.new(os.time({
             ---@diagnostic disable-next-line: assign-type-mismatch

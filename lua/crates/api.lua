@@ -59,7 +59,7 @@ local DEPENDENCY_KIND_MAP = {
 ---@field object boolean
 ---@field array boolean
 
----@type vim.json.DecodeOpts
+---@type vim.json.decode.Opts
 local JSON_DECODE_OPTS = { luanil = { object = true, array = true } }
 
 

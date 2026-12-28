@@ -1,8 +1,8 @@
 local actions = require("crates.actions")
-local util = require("crates.util")
-local state = require("crates.state")
-local completion = require("crates.completion.common")
+local completion = require("crates.completion")
 local popup = require("crates.popup")
+local state = require("crates.state")
+local util = require("crates.util")
 
 local M = {
     id = nil,

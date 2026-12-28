@@ -309,7 +309,6 @@ require("crates").setup {
             yanked = "  yanked ",
         },
         cmp = {
-            enabled = false,
             use_custom_kind = true,
             kind_text = {
                 version = "Version",
@@ -319,10 +318,6 @@ require("crates").setup {
                 version = "CmpItemKindVersion",
                 feature = "CmpItemKindFeature",
             },
-        },
-        coq = {
-            enabled = false,
-            name = "crates.nvim",
         },
         blink = {
             use_custom_kind = true,
@@ -344,10 +339,6 @@ require("crates").setup {
             min_chars = 3,
             max_results = 8,
         },
-    },
-    null_ls = {
-        enabled = false,
-        name = "crates.nvim",
     },
     neoconf = {
         enabled = false,

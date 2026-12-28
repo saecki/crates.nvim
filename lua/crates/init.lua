@@ -64,14 +64,6 @@ local function setup(cfg)
             popup.hide()
         end,
     })
-
-    if state.cfg.completion.coq.enabled then
-        require("crates.completion.coq").setup(state.cfg.completion.coq.name)
-    end
-
-    if state.cfg.null_ls.enabled then
-        require("crates.null-ls").setup(state.cfg.null_ls.name)
-    end
 end
 
 ---@class Crates

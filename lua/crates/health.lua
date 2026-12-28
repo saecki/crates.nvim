@@ -29,14 +29,6 @@ function M.check()
     end
 
     vim.health.start("Checking plugins")
-    if lualib_installed("null-ls") then
-        vim.health.ok("null-ls.nvim installed")
-    elseif state.cfg.null_ls.enabled then
-        vim.health.warn("null-ls.nvim not found, but `null_ls.enabled` is set")
-    end
-    if state.cfg.lsp.enabled and state.cfg.lsp.actions and state.cfg.null_ls.enabled then
-        vim.health.warn("lsp actions and null-ls.nvim actions are enabled, only one should be necessary")
-    end
 
     if lualib_installed("neoconf") then
         vim.health.ok("neoconf.nvim installed")
@@ -46,26 +38,10 @@ function M.check()
 
     if lualib_installed("cmp") then
         vim.health.ok("nvim-cmp installed")
-    elseif state.cfg.completion.cmp.enabled then
-        vim.health.warn("nvim-cmp not found, but `completion.cmp.enabled` is set")
     end
 
-    if lualib_installed("coq") then
-        vim.health.ok("coq_nvim installed")
-    elseif state.cfg.completion.coq.enabled then
-        vim.health.warn("coq_nvim not found, but `completion.coq.enabled` is set")
-    end
-
-    if state.cfg.lsp.enabled and state.cfg.lsp.completion then
-        if state.cfg.completion.cmp.enabled then
-            vim.health.warn("lsp completion and nvim-cmp completion is enabled, only one should be necessary")
-        end
-        if state.cfg.completion.coq.enabled then
-            vim.health.warn("lsp completion and coq_nvim completion is enabled, only one should be necessary")
-        end
-    end
-    if state.cfg.completion.cmp.enabled and state.cfg.completion.coq.enabled then
-        vim.health.warn("nvim-cmp and coq_nvim completion are enabled, only one should be necessary")
+    if lualib_installed("blink.cmp") then
+        vim.health.ok("blink installed")
     end
 
     vim.health.start("Checking external dependencies")

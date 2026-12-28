@@ -72,11 +72,13 @@ local goto_dep = async.wrap(function(ctx, line)
         ctx.history[i] = nil
     end
 
-    ---line_mapping is generated in `M.open_deps`
     ctx.history[ctx.hist_idx] = {
         crate_name = crate_package,
         version = version,
         line = 2,
+        -- `line_mapping` is generated in `M.open_deps()`.
+        ---@diagnostic disable-next-line: assign-type-mismatch
+        line_mapping = nil,
     }
 
     M.open_deps(ctx, crate_package, version, {
@@ -152,7 +154,8 @@ function M.open_deps(ctx, crate_name, version, opts)
     ---@type HighlightText[][]
     local deps_text_index = {}
 
-    ---@class HlTextDepList: HighlightText[]
+    ---@class HlTextDepList
+    ---@field [1] HighlightText[]
     ---@field dep ApiDependency
 
     ---@type HlTextDepList[]

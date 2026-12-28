@@ -26,7 +26,6 @@
 ---@field diagnostic DiagnosticConfig
 ---@field popup PopupConfig
 ---@field completion CompletionConfig
----@field null_ls NullLsConfig
 ---@field neoconf NeoconfConfig
 ---@field lsp LspConfig
 
@@ -177,7 +176,6 @@
 ---@field insert_closing_quote boolean
 ---@field text CompletionTextConfig
 ---@field cmp CmpConfig
----@field coq CoqConfig
 ---@field blink BlinkConfig
 ---@field crates CrateCompletionConfig
 
@@ -186,7 +184,6 @@
 ---@field yanked string
 
 ---@class CmpConfig
----@field enabled boolean
 ---@field use_custom_kind boolean
 ---@field kind_text CmpKindTextConfig
 ---@field kind_highlight CmpKindHighlightConfig
@@ -198,10 +195,6 @@
 ---@class CmpKindHighlightConfig
 ---@field version string
 ---@field feature string
-
----@class CoqConfig
----@field enabled boolean
----@field name string
 
 ---@class BlinkConfig
 ---@field use_custom_kind boolean
@@ -225,10 +218,6 @@
 ---@field enabled boolean
 ---@field min_chars integer
 ---@field max_results integer
-
----@class NullLsConfig
----@field enabled boolean
----@field name string
 
 ---@class NeoconfConfig
 ---@field enabled boolean
@@ -265,7 +254,6 @@
 ---@field public highlight? crates.UserHighlightConfig
 ---@field public popup? crates.UserPopupConfig
 ---@field public completion? crates.UserCompletionConfig
----@field public null_ls? crates.UserNullLsConfig
 ---@field public neoconf? crates.UserNeoconfConfig
 ---@field public lsp? crates.UserLspConfig
 
@@ -395,7 +383,6 @@
 ---@field public insert_closing_quote? boolean
 ---@field public text? crates.UserCompletionTextConfig
 ---@field public cmp? crates.UserCmpConfig
----@field public coq? crates.UserCoqConfig
 ---@field public blink? crates.UserBlinkConfig
 ---@field public crates? crates.UserCrateCompletionConfig
 
@@ -404,7 +391,6 @@
 ---@field public yanked? string
 
 ---@class crates.UserCmpConfig
----@field public enabled? boolean
 ---@field public use_custom_kind? boolean
 ---@field public kind_text? crates.UserCmpKindTextConfig
 ---@field public kind_highlight? crates.UserCmpKindHighlightConfig
@@ -416,10 +402,6 @@
 ---@class crates.UserCmpKindHighlightConfig
 ---@field public version? string
 ---@field public feature? string
-
----@class crates.UserCoqConfig
----@field public enabled? boolean
----@field public name? string
 
 ---@class crates.UserBlinkConfig
 ---@field public use_custom_kind? boolean
@@ -443,10 +425,6 @@
 ---@field public enabled? boolean
 ---@field public min_chars? integer
 ---@field public max_results? integer
-
----@class crates.UserNullLsConfig
----@field public enabled? boolean
----@field public name? string
 
 ---@class crates.UserNeoconfConfig
 ---@field public enabled? boolean

@@ -1397,23 +1397,6 @@ local schema_completion_cmp = section_entry(schema_completion, {
     fields = {},
 })
 entry(schema_completion_cmp, {
-    name = "enabled",
-    type = BOOLEAN_TYPE,
-    default = false,
-    description = [[
-        Whether to load and register the |nvim-cmp| source.
-
-        NOTE: Ignored if |crates-config-autoload| is disabled.
-        You may manually register it, after |nvim-cmp| has been loaded.
-        >
-            require("crates.completion.cmp").setup()
-        <
-    ]],
-    deprecated = {
-        msg = "the nvim-cmp source will be removed soon. Use the in-process language server instead.",
-    },
-})
-entry(schema_completion_cmp, {
     name = "use_custom_kind",
     type = BOOLEAN_TYPE,
     default = true,
@@ -1475,37 +1458,6 @@ entry(schema_completion_cmp_kind_hl, {
     default = "CmpItemKindFeature",
     description = [[
         Highlight group used for the feature kind text in the |nvim-cmp| completion menu.
-    ]],
-})
-
-local schema_completion_coq = section_entry(schema_completion, {
-    name = "coq",
-    type = {
-        config_type = "section",
-        emmylua_annotation = "CoqConfig",
-    },
-    description = [[
-        Configuration options for the |coq_nvim| completion source.
-    ]],
-    fields = {},
-})
-entry(schema_completion_coq, {
-    name = "enabled",
-    type = BOOLEAN_TYPE,
-    default = false,
-    description = [[
-        Whether to load and register the |coq_nvim| source.
-    ]],
-    deprecated = {
-        msg = "the coq_nvim source will be removed soon. Use the in-process language server instead.",
-    },
-})
-entry(schema_completion_coq, {
-    name = "name",
-    type = STRING_TYPE,
-    default = "crates.nvim",
-    description = [[
-        The source name displayed by |coq_nvim|.
     ]],
 })
 
@@ -1650,47 +1602,7 @@ entry(schema_completion_crates, {
         complete a crate name.
     ]],
 })
--- DEPRECATED
-entry(M.schema, {
-    name = "src",
-    type = BOOLEAN_TYPE,
-    deprecated = {
-        new_field = { "completion" },
-        hard = true,
-    }
-})
 
-
-local schema_null_ls = section_entry(M.schema, {
-    name = "null_ls",
-    type = {
-        config_type = "section",
-        emmylua_annotation = "NullLsConfig",
-    },
-    description = [[
-        Configuration options for null-ls.nvim actions.
-    ]],
-    fields = {},
-    deprecated = {
-        msg = "the null-ls source will be removed soon. Use the in-process language server instead.",
-    },
-})
-entry(schema_null_ls, {
-    name = "enabled",
-    type = BOOLEAN_TYPE,
-    default = false,
-    description = [[
-        Whether to register the |null-ls.nvim| source.
-    ]],
-})
-entry(schema_null_ls, {
-    name = "name",
-    type = STRING_TYPE,
-    default = "crates.nvim",
-    description = [[
-        The |null-ls.nvim| name.
-    ]],
-})
 
 local schema_neoconf = section_entry(M.schema, {
     name = "neoconf",
@@ -1967,6 +1879,7 @@ local function setup_neoconf(config)
     end
 
     -- enables neodev to autocomplete settings in .neoconf.json
+    ---@diagnostic disable-next-line: no-unknown
     local neoconf_plugins = require("neoconf.plugins")
     neoconf_plugins.register({
         on_schema = function(schema)
