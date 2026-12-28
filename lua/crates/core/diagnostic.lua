@@ -1,6 +1,6 @@
 local state = require("crates.core.state")
+local cargo = require("crates.fmt.cargo")
 local semver = require("crates.fmt.semver")
-local toml = require("crates.fmt.toml")
 local util = require("crates.util")
 local edit = require("crates.util.edit")
 local types = require("crates.util.types")
@@ -23,7 +23,7 @@ local CrateScope = {
     PACKAGE = 4,
 }
 
----@param section TomlSection
+---@param section CargoSection
 ---@param kind CratesDiagnosticKind
 ---@param severity vim.diagnostic.Severity
 ---@param scope SectionScope?
@@ -46,7 +46,7 @@ local function section_diagnostic(section, kind, severity, scope, data, message_
     return d
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param kind CratesDiagnosticKind
 ---@param severity vim.diagnostic.Severity
 ---@param scope CrateScope?
@@ -85,7 +85,7 @@ local function crate_diagnostic(crate, kind, severity, scope, data, message_args
     return d
 end
 
----@param feat TomlFeature
+---@param feat CargoFeature
 ---@param kind CratesDiagnosticKind
 ---@param severity vim.diagnostic.Severity
 ---@param data table<string,any>?
@@ -99,16 +99,16 @@ local function feat_diagnostic(feat, kind, severity, data)
     })
 end
 
----@param manifest TomlManifest
+---@param manifest CargoManifest
 ---@param diags TomlDiag[]
----@return table<string,TomlCrate>
+---@return table<string,CargoCrate>
 ---@return CratesDiagnostic[]
 function M.process_manifest(manifest, diags)
     ---@type CratesDiagnostic[]
     local diagnostics = {}
-    ---@type table<string,TomlSection>
+    ---@type table<string,CargoSection>
     local s_cache = {}
-    ---@type table<string,TomlCrate>
+    ---@type table<string,CargoCrate>
     local cache = {}
 
     for _, diag in ipairs(diags) do
@@ -125,7 +125,7 @@ function M.process_manifest(manifest, diags)
     for _, section in ipairs(manifest.sections) do
         local key = section:display()
 
-        if section.workspace and section.kind ~= toml.SectionKind.DEFAULT then
+        if section.workspace and section.kind ~= cargo.SectionKind.DEFAULT then
             table.insert(diagnostics, section_diagnostic(
                 section,
                 CratesDiagnosticKind.WORKSPACE_SECTION_NOT_DEFAULT,
@@ -181,7 +181,7 @@ function M.process_manifest(manifest, diags)
                 local orig_idx = feat_indices[feat.value.text]
                 if orig_idx then
                     local orig = crate:feats()[orig_idx]
-                    ---@cast orig TomlFeature
+                    ---@cast orig CargoFeature
                     table.insert(diagnostics, feat_diagnostic(
                         orig,
                         CratesDiagnosticKind.FEAT_DUP_ORIG,
@@ -206,7 +206,7 @@ function M.process_manifest(manifest, diags)
     return cache, diagnostics
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param api_crate ApiCrate?
 ---out parameter, diagnostics are appended
 ---@param diagnostics CratesDiagnostic[]
@@ -224,7 +224,7 @@ function M.process_api_crate(crate, api_crate, diagnostics)
         match_kind = MatchKind.NOMATCH,
     }
 
-    if crate.dep_kind == toml.DepKind.REGISTRY then
+    if crate.dep_kind == cargo.DepKind.REGISTRY then
         if api_crate then
             if api_crate.name ~= crate:package().text then
                 table.insert(diagnostics, crate_diagnostic(

@@ -1,5 +1,5 @@
 local state = require("crates.core.state")
-local toml = require("crates.fmt.toml")
+local cargo = require("crates.fmt.cargo")
 local util = require("crates.util")
 local FeatureInfo = util.FeatureInfo
 local edit = require("crates.util.edit")
@@ -9,7 +9,7 @@ local M = {}
 
 ---@class FeatureContext
 ---@field buf integer
----@field crate TomlCrate
+---@field crate CargoCrate
 ---@field version ApiVersion
 ---@field history FeatHistoryEntry[]
 ---@field hist_idx integer
@@ -109,7 +109,7 @@ local function toggle_feature(ctx, line)
     local lines_after = vim.api.nvim_buf_line_count(ctx.buf)
 
     -- Spans shift after an edit; stale columns would corrupt the next toggle.
-    local refreshed = toml.reparse_crate(ctx.crate, lines_after - lines_before)
+    local refreshed = cargo.reparse_crate(ctx.crate, lines_after - lines_before)
     if not refreshed then
         util.notify(vim.log.levels.WARN, "Failed to re-parse crate after edit")
         return
@@ -298,7 +298,7 @@ local function config_feat_win(ctx)
 end
 
 ---@param ctx FeatureContext
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param version ApiVersion
 ---@param opts WinOpts
 function M.open_features(ctx, crate, version, opts)
@@ -336,7 +336,7 @@ function M.open_features(ctx, crate, version, opts)
 end
 
 ---@param ctx FeatureContext
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param version ApiVersion
 ---@param feature ApiFeature
 ---@param opts WinOpts
@@ -374,7 +374,7 @@ function M.open_feature_details(ctx, crate, version, feature, opts)
     end
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param version ApiVersion
 ---@param opts WinOpts
 function M.open(crate, version, opts)
@@ -390,7 +390,7 @@ function M.open(crate, version, opts)
     M.open_features(ctx, crate, version, opts)
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param version ApiVersion
 ---@param feature ApiFeature
 ---@param opts WinOpts

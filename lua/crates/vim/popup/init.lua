@@ -1,5 +1,5 @@
 local state = require("crates.core.state")
-local toml = require("crates.fmt.toml")
+local cargo = require("crates.fmt.cargo")
 local util = require("crates.util")
 local types = require("crates.util.types")
 local LineRange = types.LineRange
@@ -13,7 +13,7 @@ local M = {}
 
 ---@class LineCrateInfo
 ---@field pref PopupType
----@field crate TomlCrate
+---@field crate CargoCrate
 ---@field versions ApiVersion[]
 ---@field newest ApiVersion?
 ---@field feature ApiFeature?
@@ -67,13 +67,13 @@ local function line_crate_info()
         info.pref = popup.Type.FEATURE_DETAILS
     end
 
-    if crate.syntax == toml.CrateSyntax.PLAIN then
+    if crate.syntax == cargo.CrateSyntax.PLAIN then
         if crate.vers.value.literal_range:has(cursor) then
             versions_info()
         else
             -- crate_info()
         end
-    elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
         if crate.vers and crate.vers.range:has(cursor) then
             versions_info()
         elseif crate.feat and crate.feat.range:has(cursor) then
@@ -83,7 +83,7 @@ local function line_crate_info()
         else
             -- crate_info()
         end
-    elseif crate.syntax == toml.CrateSyntax.TABLE then
+    elseif crate.syntax == cargo.CrateSyntax.TABLE then
         if crate.vers and cursor.row == crate.vers.range.start_row then
             versions_info()
         elseif crate.feat and LineRange.from_range(crate.feat.range):has(cursor.row) then

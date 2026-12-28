@@ -4,7 +4,7 @@ exec nvim -l "$0" "$@"
 ]]
 
 local config = require("lua.crates.config.init")
-local highlight = require("lua.crates.highlight")
+local highlight = require("lua.crates.vim.highlight")
 local version = vim.env["RELEASE_VERSION"] or "unstable"
 local stable_version = nil
 do
@@ -85,7 +85,7 @@ end
 
 ---@param lines string[]
 local function gen_markdown_subcommands(lines)
-    local file = io.open("lua/crates/command.lua", "r")
+    local file = io.open("lua/crates/vim/command.lua", "r")
     ---@cast file -nil
     local line_iter = file:lines("*l")
     skip_lines_until(line_iter, "^local sub_commands = {$")
@@ -206,7 +206,7 @@ end
 
 ---@param lines string[]
 local function gen_vimdoc_subcommands(lines)
-    local file = io.open("lua/crates/command.lua", "r")
+    local file = io.open("lua/crates/vim/command.lua", "r")
     ---@cast file -nil
     local line_iter = file:lines("*l")
     skip_lines_until(line_iter, "^local sub_commands = {$")

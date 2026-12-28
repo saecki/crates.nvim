@@ -2,7 +2,7 @@ local api = require("crates.core.api")
 local diagnostic = require("crates.core.diagnostic")
 local state = require("crates.core.state")
 local ui = require("crates.core.ui")
-local toml = require("crates.fmt.toml")
+local cargo = require("crates.fmt.cargo")
 local util = require("crates.util")
 local async = require("crates.util.async")
 
@@ -34,7 +34,7 @@ M.load_crate = async.wrap(function(crate_name)
             -- Don't try to fetch info from crates.io if it's a local or git crate,
             -- or from a registry other than crates.io
             -- TODO: Once there is workspace support, resolve the crate
-            if c.dep_kind ~= toml.DepKind.REGISTRY or c.registry ~= nil then
+            if c.dep_kind ~= cargo.DepKind.REGISTRY or c.registry ~= nil then
                 goto continue
             end
 
@@ -63,7 +63,7 @@ local function update(buf, reload)
         api.cancel_jobs()
     end
 
-    local manifest, diags = toml.parse_manifest(buf)
+    local manifest, diags = cargo.parse_manifest(buf)
     local crate_cache, diagnostics = diagnostic.process_manifest(manifest, diags)
     ---@type BufCache
     local cache = {
@@ -81,7 +81,7 @@ local function update(buf, reload)
         -- Don't try to fetch info from crates.io if it's a local or git crate,
         -- or from a registry other than crates.io
         -- TODO: Once there is workspace support, resolve the crate
-        if c.dep_kind ~= toml.DepKind.REGISTRY or c.registry ~= nil then
+        if c.dep_kind ~= cargo.DepKind.REGISTRY or c.registry ~= nil then
             goto continue
         end
 
