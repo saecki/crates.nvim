@@ -9,10 +9,6 @@ local state = require("crates.state")
 local util = require("crates.util")
 
 local function attach()
-    if state.cfg.completion.cmp.enabled then
-        require("crates.completion.cmp").setup()
-    end
-
     if state.cfg.lsp.enabled then
         require("crates.lsp").start_server()
     end
