@@ -1,11 +1,11 @@
-local api = require("crates.api")
-local async = require("crates.async")
 local core = require("crates.core")
-local popup = require("crates.popup.common")
-local state = require("crates.state")
-local types = require("crates.types")
-local ApiDependencyKind = types.ApiDependencyKind
+local api = require("crates.core.api")
+local state = require("crates.core.state")
 local util = require("crates.util")
+local async = require("crates.util.async")
+local types = require("crates.util.types")
+local ApiDependencyKind = types.ApiDependencyKind
+local popup = require("crates.vim.popup.common")
 
 local M = {}
 

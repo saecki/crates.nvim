@@ -1,6 +1,6 @@
-local popup = require("crates.popup.common")
-local state = require("crates.state")
+local state = require("crates.core.state")
 local util = require("crates.util")
+local popup = require("crates.vim.popup.common")
 
 local M = {}
 

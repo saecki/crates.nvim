@@ -1,9 +1,9 @@
-local edit = require("crates.edit")
-local popup = require("crates.popup.common")
-local state = require("crates.state")
-local toml = require("crates.toml")
+local state = require("crates.core.state")
+local toml = require("crates.fmt.toml")
 local util = require("crates.util")
 local FeatureInfo = util.FeatureInfo
+local edit = require("crates.util.edit")
+local popup = require("crates.vim.popup.common")
 
 local M = {}
 

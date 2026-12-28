@@ -1,6 +1,6 @@
-local actions = require("crates.actions")
 local core = require("crates.core")
-local popup = require("crates.popup")
+local actions = require("crates.vim.actions")
+local popup = require("crates.vim.popup")
 
 local M = {}
 

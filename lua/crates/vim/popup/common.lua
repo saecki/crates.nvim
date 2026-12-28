@@ -1,4 +1,4 @@
-local state = require("crates.state")
+local state = require("crates.core.state")
 
 ---@class Popup
 ---@field TOP_OFFSET integer

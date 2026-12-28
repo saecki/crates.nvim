@@ -1,14 +1,12 @@
-local edit = require("crates.edit")
-local semver = require("crates.semver")
-local state = require("crates.state")
-local toml = require("crates.toml")
-local DepKind = toml.DepKind
-local TomlSectionKind = toml.TomlSectionKind
-local types = require("crates.types")
+local state = require("crates.core.state")
+local semver = require("crates.fmt.semver")
+local toml = require("crates.fmt.toml")
+local util = require("crates.util")
+local edit = require("crates.util.edit")
+local types = require("crates.util.types")
 local CratesDiagnostic = types.CratesDiagnostic
 local CratesDiagnosticKind = types.CratesDiagnosticKind
 local MatchKind = types.MatchKind
-local util = require("crates.util")
 
 local M = {}
 
@@ -127,7 +125,7 @@ function M.process_manifest(manifest, diags)
     for _, section in ipairs(manifest.sections) do
         local key = section:display()
 
-        if section.workspace and section.kind ~= TomlSectionKind.DEFAULT then
+        if section.workspace and section.kind ~= toml.SectionKind.DEFAULT then
             table.insert(diagnostics, section_diagnostic(
                 section,
                 CratesDiagnosticKind.WORKSPACE_SECTION_NOT_DEFAULT,
@@ -226,7 +224,7 @@ function M.process_api_crate(crate, api_crate, diagnostics)
         match_kind = MatchKind.NOMATCH,
     }
 
-    if crate.dep_kind == DepKind.REGISTRY then
+    if crate.dep_kind == toml.DepKind.REGISTRY then
         if api_crate then
             if api_crate.name ~= crate:package().text then
                 table.insert(diagnostics, crate_diagnostic(
