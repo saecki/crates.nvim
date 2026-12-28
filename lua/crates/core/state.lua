@@ -27,7 +27,7 @@ function ApiCache:__newindex(key, value)
 end
 
 ---@class BufCache
----@field crates table<string,TomlCrate>
+---@field crates table<string,CargoCrate>
 ---@field info table<string,CrateInfo>
 ---@field diagnostics CratesDiagnostic[]
 ---@field working_crates WorkingCrate[]

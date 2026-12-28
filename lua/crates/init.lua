@@ -10,7 +10,7 @@ local popup = require("crates.vim.popup")
 
 local function attach()
     if state.cfg.lsp.enabled then
-        require("crates.lsp").start_server()
+        require("crates.vim.lsp").start_server()
     end
 
     core.update()

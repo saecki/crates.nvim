@@ -2,8 +2,8 @@ local core = require("crates.core")
 local api = require("crates.core.api")
 local state = require("crates.core.state")
 local ui = require("crates.core.ui")
+local cargo = require("crates.fmt.cargo")
 local semver = require("crates.fmt.semver")
-local toml = require("crates.fmt.toml")
 local async = require("crates.util.async")
 local edit = require("crates.util.edit")
 local util = require("crates.util")
@@ -85,7 +85,7 @@ function M.trigger_characters()
     return chars
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param versions ApiVersion[]
 ---@return CompletionList
 local function complete_versions(crate, versions)
@@ -146,7 +146,7 @@ local function complete_versions(crate, versions)
     }
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param quote Quotes?
 ---@param versions ApiVersion[]
 ---@return CompletionList
@@ -221,7 +221,7 @@ local function complete_features(crate, quote, versions)
 end
 
 ---@param name TomlKey|TomlString
----@param crate TomlCrate?
+---@param crate CargoCrate?
 ---@param cursor vim.Pos
 ---@return CompletionList?
 local function complete_crates(name, crate, cursor)
@@ -293,7 +293,7 @@ local function complete_crates(name, crate, cursor)
                 } }
             end
         else
-            if crate.syntax == toml.CrateSyntax.TABLE then
+            if crate.syntax == cargo.CrateSyntax.TABLE then
                 itemDefaults.insertTextFormat = InsertTextFormat.SNIPPET
                 local edit_start = util.range_start(name.literal_range)
                 local edit_end = util.range_end(crate.section.header_range)
@@ -301,7 +301,7 @@ local function complete_crates(name, crate, cursor)
                 insertText = function(name, version)
                     return ('%s]\nversion = "${1:%s}"'):format(name, version)
                 end
-            elseif crate.syntax == toml.CrateSyntax.INLINE_TABLE then
+            elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
                 local range, preceeding = edit.inline_table_insert_pos(crate, "vers")
                 assert(preceeding == false)
                 additionalTextEdits = function(version)

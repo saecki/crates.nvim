@@ -59,7 +59,7 @@ function M.selection_range()
 end
 
 ---@param buf integer
----@return table<string, TomlCrate>?
+---@return table<string, CargoCrate>?
 function M.get_buf_crates(buf)
     local cache = state.buf_cache[buf]
     return cache and cache.crates
@@ -88,7 +88,7 @@ function M.get_crate_info(buf, key)
 end
 
 ---@param range vim.Range
----@return table<string,TomlCrate>
+---@return table<string,CargoCrate>
 function M.get_crates_within(range)
     local cache = state.buf_cache[range.buf]
     local crates = cache and cache.crates
@@ -96,7 +96,7 @@ function M.get_crates_within(range)
         return {}
     end
 
-    ---@type table<string,TomlCrate>
+    ---@type table<string,CargoCrate>
     local line_crates = {}
     for k, c in pairs(crates) do
         if not range:intersect(c.range):is_empty() then
@@ -109,7 +109,7 @@ end
 
 ---@param pos vim.Pos
 ---@return string?
----@return TomlCrate?
+---@return CargoCrate?
 function M.get_crate_at(pos)
     local cache = state.buf_cache[pos.buf]
     local crates = cache and cache.crates
@@ -158,7 +158,7 @@ function M.get_newest(versions, reqs, allow_pre)
     return newest, newest_pre, newest_yanked
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param features ApiFeatures
 ---@return table<string,FeatureInfo>
 function M.features_info(crate, features)

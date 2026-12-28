@@ -1,5 +1,5 @@
 local state = require("crates.core.state")
-local toml = require("crates.fmt.toml")
+local cargo = require("crates.fmt.cargo")
 local util = require("crates.util")
 local edit = require("crates.util.edit")
 local types = require("crates.util.types")
@@ -155,7 +155,7 @@ function M.open_lib_rs()
     end
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param name string
 ---@return fun()
 local function rename_crate_package_action(crate, name)
@@ -180,7 +180,7 @@ local function remove_lines_action(lines)
     end
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param feat_index integer
 ---@return fun()
 local function remove_feature_action(crate, feat_index)
@@ -189,7 +189,7 @@ local function remove_feature_action(crate, feat_index)
     end
 end
 
----@param feat TomlFeature
+---@param feat CargoFeature
 ---@return fun()
 local function remove_feature_dep_prefix_action(feat)
     return function()
@@ -284,13 +284,13 @@ function M.get_actions()
         end
 
         -- refactorings
-        if crate.syntax == toml.CrateSyntax.PLAIN then
+        if crate.syntax == cargo.CrateSyntax.PLAIN then
             table.insert(actions, {
                 name = "expand crate to inline table",
                 action = M.expand_plain_crate_to_inline_table,
             })
         end
-        if crate.syntax ~= toml.CrateSyntax.TABLE then
+        if crate.syntax ~= cargo.CrateSyntax.TABLE then
             table.insert(actions, {
                 name = "extract crate into table",
                 action = M.extract_crate_into_table,

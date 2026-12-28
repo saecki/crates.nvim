@@ -125,7 +125,7 @@ function M.display_crate_info(infos)
 end
 
 ---@param buf integer
----@param crates TomlCrate[]
+---@param crates CargoCrate[]
 function M.display_loading(buf, crates)
     if not state.visible then
         return

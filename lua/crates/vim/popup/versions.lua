@@ -1,5 +1,5 @@
 local state = require("crates.core.state")
-local toml = require("crates.fmt.toml")
+local cargo = require("crates.fmt.cargo")
 local util = require("crates.util")
 local edit = require("crates.util.edit")
 local popup = require("crates.vim.popup.common")
@@ -8,8 +8,8 @@ local M = {}
 
 ---@class VersContext
 ---@field buf integer
----@field crate TomlCrate
----@field prev_vers TomlCrateVers?
+---@field crate CargoCrate
+---@field prev_vers CargoCrateVers?
 ---@field versions ApiVersion[]
 
 ---@param ctx VersContext
@@ -27,7 +27,7 @@ local function select_version(ctx, line, alt)
     local lines_after = vim.api.nvim_buf_line_count(ctx.buf)
 
     -- Spans shift after an edit; stale columns would corrupt the next toggle.
-    local refreshed = toml.reparse_crate(ctx.crate, lines_after - lines_before)
+    local refreshed = cargo.reparse_crate(ctx.crate, lines_after - lines_before)
     if not refreshed then
         util.notify(vim.log.levels.WARN, "Failed to re-parse crate after edit")
         return
@@ -51,7 +51,7 @@ local function copy_version(versions, line)
     vim.fn.setreg(state.cfg.popup.copy_register, version.num)
 end
 
----@param crate TomlCrate
+---@param crate CargoCrate
 ---@param versions ApiVersion[]
 ---@param opts WinOpts
 function M.open(crate, versions, opts)
