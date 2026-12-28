@@ -1,3 +1,5 @@
+local common = require("crates.fmt.common")
+local Parser = common.Parser
 local semver = require("crates.fmt.semver")
 local toml = require("crates.fmt.toml")
 local types = require("crates.util.types")
@@ -14,19 +16,22 @@ local M = {}
 ---@field working_crates WorkingCrate[]
 local Manifest = {}
 
----@param obj CargoManifest
 ---@return CargoManifest
-function Manifest.new(obj)
+function Manifest.new()
+    ---@type CargoManifest
+    local obj = {
+        sections = {},
+        crates = {},
+        working_crates = {},
+    }
     return setmetatable(obj, { __index = Manifest })
 end
 
 ---@class CargoSection
 ---Range of the header text, including the brackets `[]`.
----@field header_range vim.Range
+---@field header TomlHeader
 ---The end-inclusive last non-whitespace line of the section.
 ---@field last_line integer
----The end-inclusive last decor line of the section.
----@field last_decor_line integer
 ---
 ---Whether this is a workspace dependency.
 ---@field workspace boolean?
@@ -61,13 +66,7 @@ end
 
 ---@return LineRange
 function Section:lines()
-    local r = self.header_range
-    return LineRange.new(r.buf, r.start_row, self.last_line + 1)
-end
-
----@return LineRange
-function Section:decor_lines()
-    local r = self.header_range
+    local r = self.header.range
     return LineRange.new(r.buf, r.start_row, self.last_line + 1)
 end
 
@@ -110,15 +109,18 @@ end
 --- explicit_name = { package = "package" }
 ---@field explicit_name TomlKey
 ---@field range vim.Range
----@field syntax CargoCrateSyntax
+---
 ---@field section CargoSection
 ---@field dep_kind CargoDepKind
 ---
----List of all key-value pair entries.
----Only filled for table and inlien-table syntax.
+---The syntax in which the crate was defined.
+---@field syntax CargoCrateSyntax
+---The underlying TOML representation.
+---@field repr TomlTable|TomlInlineTable|TomlString
+---List of all crate entries.
 ---@field entries TomlEntry[]
 ---
----@field feat CargoCrateFeat?
+---@field feat TomlEntryArray?
 ---@field vers CargoCrateVers?
 ---@field registry TomlEntryString?
 ---@field path TomlEntryString?
@@ -157,8 +159,7 @@ end
 
 ---@return LineRange
 function Crate:lines()
-    local r = self.range
-    return LineRange.new(r.buf, r.start_row, r.end_row + 1)
+    return LineRange.from_range(self.range)
 end
 
 ---@return Requirement[]
@@ -175,7 +176,7 @@ end
 ---@param name string
 ---@return integer?
 function Crate:feat_index(name)
-    return self.feat and self.feat.by_name[name]
+    return self.feat and self.feat.value:scalar_index(name)
 end
 
 ---An iterator that skips items with missing and non-string values.
@@ -202,12 +203,12 @@ end
 
 ---@return boolean
 function Crate:is_def_enabled()
-    return not self.def or self.def.value.value
+    return not self.def or self.def.value.val
 end
 
 ---@return boolean
 function Crate:is_workspace()
-    return not self.workspace or self.workspace.value.value
+    return not self.workspace or self.workspace.value.val
 end
 
 ---@return TomlKey|TomlString
@@ -227,10 +228,6 @@ function Crate:cache_key()
     )
 end
 
----@class CargoCrateFeat: TomlEntryStringArray
----Lookup table from feature name to index in the array.
----@field by_name table<string, integer>
-
 ---@class CargoFeature: TomlItemString
 
 ---@class CargoCrateVers: TomlEntryString
@@ -239,91 +236,85 @@ end
 
 ---Insert an entry into the crate struct
 ---
----@param parser Parser
+---@param diags ParserDiags
 ---@param crate CargoCrate
 ---@param entry TomlEntry
-local function insert_crate_entry(parser, crate, entry)
+local function set_crate_entry(diags, crate, entry)
     if entry.key == nil then
         return
     end
     local key = entry.key.text
 
-    table.insert(crate.entries, entry)
-
     -- string array
     if key == "features" then
-        local feat = toml.expect_entry_array(parser, entry)
+        local feat = toml.expect_entry_array(diags, entry)
         if feat then
-            ---@type table<string, integer>
-            local by_name = {}
-            for i, f in ipairs(feat.value.items) do
-                if toml.expect(parser, toml.Type.STRING, f.value) then
-                    ---@cast f CargoFeature
-                    by_name[f.value.text] = i
-                end
+            for _, f in ipairs(feat.value.items) do
+                toml.expect(diags, toml.Type.STRING, f.value)
             end
-
-            ---@cast feat CargoCrateFeat
-            feat.by_name = by_name
         end
         crate.feat = feat
 
         -- string
     elseif key == "version" then
-        local vers = toml.expect_entry_string(parser, entry)
+        local vers = toml.expect_entry_string(diags, entry)
         if vers then
             ---@cast vers CargoCrateVers
             vers.reqs = semver.parse_requirements(vers.value.text)
         end
         crate.vers = vers
     elseif key == "registry" then
-        crate.registry = toml.expect_entry_string(parser, entry)
+        crate.registry = toml.expect_entry_string(diags, entry)
     elseif key == "path" then
-        crate.path = toml.expect_entry_string(parser, entry)
+        crate.path = toml.expect_entry_string(diags, entry)
     elseif key == "git" then
-        crate.git = toml.expect_entry_string(parser, entry)
+        crate.git = toml.expect_entry_string(diags, entry)
     elseif key == "branch" then
-        crate.branch = toml.expect_entry_string(parser, entry)
+        crate.branch = toml.expect_entry_string(diags, entry)
     elseif key == "tag" then
-        crate.tag = toml.expect_entry_string(parser, entry)
+        crate.tag = toml.expect_entry_string(diags, entry)
     elseif key == "rev" then
-        crate.rev = toml.expect_entry_string(parser, entry)
+        crate.rev = toml.expect_entry_string(diags, entry)
     elseif key == "package" then
-        crate.pkg = toml.expect_entry_string(parser, entry)
+        crate.pkg = toml.expect_entry_string(diags, entry)
 
         -- boolean
     elseif key == "workspace" then
-        local workspace = toml.expect_entry_bool(parser, entry)
-        if workspace and workspace.value.value ~= true then
-            parser:error(workspace.value.literal_range, "`workspace` cannot be `false`")
+        local workspace = toml.expect_entry_bool(diags, entry)
+        if workspace and workspace.value.val ~= true then
+            diags:error(workspace.value.literal_range, "`workspace` cannot be `false`")
         end
         crate.workspace = workspace
     elseif key == "optional" then
-        local opt = toml.expect_entry_bool(parser, entry)
-        if opt and opt.value.value ~= true then
-            parser:warn(opt.value.literal_range, "`optional` with value `false` has no effect")
+        local opt = toml.expect_entry_bool(diags, entry)
+        if opt and opt.value.val ~= true then
+            diags:warn(opt.value.literal_range, "`optional` with value `false` has no effect")
         end
         crate.opt = opt
     elseif key == "default_features" or key == "default-features" then
         if key == "default_features" then
             -- TODO: check package version.
-            parser:warn(
+            diags:warn(
                 entry.key.literal_range,
                 "`default_features` is deprecated, use `default-features` with a `-` instead"
             )
+
+            -- Fixup the entry.
+            entry.key.text = "default-features"
         end
 
-        local def = toml.expect_entry_bool(parser, entry)
-        if def and def.value.value ~= false then
-            parser:warn(def.value.literal_range, "`default-features` with value `true` has no effect")
+        local def = toml.expect_entry_bool(diags, entry)
+        if def and def.value.val ~= false then
+            diags:warn(def.value.literal_range, "`default-features` with value `true` has no effect")
         end
         crate.def = def
     end
 end
 
+---@param diags ParserDiags
 ---@param manifest CargoManifest
 ---@param crate CargoCrate
-local function finish_crate(manifest, crate)
+local function finish_crate(diags, manifest, crate)
     if crate.workspace then
         crate.dep_kind = DepKind.WORKSPACE
     elseif crate.path then
@@ -332,18 +323,19 @@ local function finish_crate(manifest, crate)
         crate.dep_kind = DepKind.GIT
     end
 
+    for _, entry in ipairs(crate.entries) do
+        set_crate_entry(diags, crate, entry)
+    end
+
     table.insert(manifest.crates, crate)
 end
 
----@param parser Parser
+---@param diags ParserDiags
 ---@param manifest CargoManifest
 ---@param section CargoSection
-local function parse_crate(parser, manifest, section)
-    local decor_start = parser:pos()
-    decor_start.col = 0
-
-    local entry = toml.parse_entry(parser, decor_start)
-    if not entry or not entry.key then
+---@param entry TomlEntry
+local function check_crate(diags, manifest, section, entry)
+    if not entry.key then
         return
     end
 
@@ -360,20 +352,12 @@ local function parse_crate(parser, manifest, section)
     end
 
     ---@type CargoCrate
-    local crate = Crate.new({
-        explicit_name = entry.key,
-        range = entry.range,
-        syntax = CrateSyntax.PLAIN,
-        section = section,
-        dep_kind = DepKind.REGISTRY,
-        entries = {},
-    })
+    local crate
 
     if value.type == toml.Type.STRING then
         ---@cast value TomlString
-        crate.syntax = CrateSyntax.PLAIN
 
-        ---@type CargoCrateVers
+        -- HACK: Create a fake entry without a key.
         local vers = {
             range = value.literal_range,
             decor = value.literal_range,
@@ -381,136 +365,106 @@ local function parse_crate(parser, manifest, section)
             reqs = semver.parse_requirements(value.text),
             comma = false
         }
-        insert_crate_entry(parser, crate, vers)
+
+        crate = Crate.new({
+            explicit_name = entry.key,
+            range = entry.range,
+
+            section = section,
+            dep_kind = DepKind.REGISTRY,
+
+            syntax = CrateSyntax.PLAIN,
+            repr = value,
+            entries = { vers },
+
+            -- Insert manually, because `set_crate_entry` skips entries without keys.
+            vers = vers,
+        })
+
     elseif value.type == toml.Type.INLINE_TABLE then
         ---@cast value TomlInlineTable
-        crate.syntax = CrateSyntax.INLINE_TABLE
+        crate = Crate.new({
+            explicit_name = entry.key,
+            range = entry.range,
 
-        for _, entry in ipairs(value.entries) do
-            insert_crate_entry(parser, crate, entry)
-        end
+            section = section,
+            dep_kind = DepKind.REGISTRY,
+
+            syntax = CrateSyntax.INLINE_TABLE,
+            repr = value,
+            entries = value.entries,
+        })
+
     else
         local actual = toml.TYPE_NAMES[value.type]
-        parser:error(
+        diags:error(
             value.literal_range,
             string.format("expected crate specification, found `%s`", actual)
         )
-
         return
     end
 
-    finish_crate(manifest, crate)
+    finish_crate(diags, manifest, crate)
 end
 
 ---Parses assignments of a dependency that is specified as a full TOML table.
----@param parser Parser
+---@param diags ParserDiags
 ---@param manifest CargoManifest
 ---@param section CargoSection
-local function parse_crate_section(parser, manifest, section)
+---@param tbl TomlTable
+local function check_crate_section(diags, manifest, section, tbl)
     local crate = Crate.new({
         explicit_name = assert(section.name),
-        range = section.header_range,
-        syntax = CrateSyntax.TABLE,
+        range = tbl.lines:to_range(),
+
         section = section,
         dep_kind = DepKind.REGISTRY,
-        entries = {},
+
+        syntax = CrateSyntax.TABLE,
+        repr = tbl,
+        entries = tbl.entries,
     })
 
-    while not parser:at_end() do
-        local decor_start = parser:pos()
-        parser:skip_whitespace(false)
-
-        if parser:at("[") then
-            break
-        end
-
-        local entry = toml.parse_entry(parser, decor_start)
-        if entry then
-            insert_crate_entry(parser, crate, entry)
-        end
-        parser:next_line()
-    end
-
-    local last = crate.entries[#crate.entries]
-    if last then
-        crate.range.end_row = last.range.end_row
-        crate.range.end_col = last.range.end_col
-    end
-
-    finish_crate(manifest, crate)
+    finish_crate(diags, manifest, crate)
 end
 
----Parse the next dot separated key.
----If there is no dot, simply return nil.
----If there is a dot, expect a key, otherwise generate a missing key error.
----@param parser Parser
----@param message string?
----@return TomlKey?
-local function next_key(parser, message)
-    message = message or "invalid table header, missing key"
-
-    parser:skip_whitespace(false)
-
-    local before_dot = parser:pos()
-    if not parser:eat(".") then
-        return nil
-    end
-
-    parser:skip_whitespace(false)
-
-    local key = toml.parse_key(parser, "%.%]")
-    if not key then
-        ---@type vim.Range
-        local error_range = vim.range(before_dot, parser:pos())
-        parser:error(error_range, message)
-        return
-    end
-
-    return key
-end
-
----@param parser Parser
+---@param diags ParserDiags
 ---@param manifest CargoManifest
+---@param tbl TomlTable
 ---@return CargoSection?
-local function parse_section(parser, manifest)
-    local header_start = parser:pos()
-    assert(parser:eat("["))
-
-    parser.current_dep_section = nil
-
-    parser:skip_whitespace(false)
-
-    -- Return if this is an array of tables.
-    if parser:at("[") then
+local function check_section(diags, manifest, tbl)
+    if tbl.header.is_array then
         return
     end
 
-    local key = toml.parse_key(parser, "%.%]")
-    if not key then
-        ---@type vim.Range
-        local error_range = vim.range(header_start, parser:pos())
-        parser:error(error_range, "invalid table header, missing key")
-        return
+    local index = 1
+    local keys = tbl.header.keys
+    ---@return TomlKey?
+    local function next_key()
+        local key = keys[index]
+        index = index + 1
+        return key
     end
+
+    local key = next_key()
+    if not key then return end
 
     ---@type boolean
     local workspace = false
     if key.text == "workspace" then
         workspace = true
 
-        key = next_key(parser)
+        key = next_key()
         if not key then return end
     end
 
     ---@type TomlKey?
     local target
     if key.text == "target" then
-        parser:skip_whitespace(false)
-
-        target = next_key(parser, "expected target config")
+        target = next_key()
         if not target then return end
 
-        key = next_key(parser)
+        key = next_key()
         if not key then return end
     end
 
@@ -527,32 +481,19 @@ local function parse_section(parser, manifest)
         return
     end
 
-    local name = next_key(parser, "expected crate name")
+    local name = next_key()
 
-    while true do
-        local unexpected = next_key(parser)
-        if unexpected then
-            parser:error(unexpected.literal_range, "unexpected key")
-        else
-            break
-        end
+    for unexpected in next_key do
+        diags:error(unexpected.literal_range, "unexpected key")
     end
-
-    if not parser:eat("]") then
-        ---@type vim.Range
-        local error_range = vim.range(header_start, parser:pos())
-        parser:error(error_range, "unclosed table header")
-    end
-
-    local header_end = parser:pos()
 
     local invalid = false
     if workspace then
         if target then
-            parser:error(target.literal_range, "workspace cannot specify target specific dependencies")
+            diags:error(target.literal_range, "workspace cannot specify target specific dependencies")
             invalid = true
         elseif kind ~= SectionKind.DEFAULT then
-            parser:error(
+            diags:error(
                 deps.literal_range,
                 string.format("workspace cannot specify `%s`", deps.text)
             )
@@ -560,11 +501,9 @@ local function parse_section(parser, manifest)
         end
     end
 
-
     local section = Section.new({
-        header_range = vim.range(header_start, header_end),
-        last_line = header_end.row,
-        last_decor_line = header_end.row,
+        header = tbl.header,
+        last_line = tbl.entries[#tbl.entries].range.end_row or tbl.header.range.end_row,
 
         target = target,
         workspace = workspace,
@@ -575,55 +514,34 @@ local function parse_section(parser, manifest)
         name = name,
     })
 
-    parser.current_dep_section = section
     table.insert(manifest.sections, section)
 
     if section.name then
-        parser:next_line()
-        parse_crate_section(parser, manifest, section)
+        check_crate_section(diags, manifest, section, tbl)
     else
-        parser:next_line()
+        for _, entry in ipairs(tbl.entries) do
+            check_crate(diags, manifest, section, entry)
+        end
     end
 
     return section
 end
 
----@param parser Parser
----@return CargoManifest
----@return TomlDiag[]
-local function parse_root(parser)
-    local manifest = Manifest.new({
-        sections = {},
-        crates = {},
-        working_crates = {},
-    })
-
-    while not parser:at_end() do
-        parser:skip_whitespace(false)
-
-        if parser:at("[") then
-            local section = parse_section(parser, manifest)
-            if not section then
-                parser:next_line()
-            end
-        else
-            local section = parser.current_dep_section
-            if section then
-                parse_crate(parser, manifest, section)
-            end
-            parser:next_line()
-        end
-    end
-
-    return manifest, parser.diags
-end
-
 ---@param buf integer
 ---@return CargoManifest
----@return TomlDiag[]
+---@return ParserDiags
 function M.parse_manifest(buf)
-    local parser = toml.Parser.from_buf(buf)
-    return parse_root(parser)
+    local lines = common.toml_lines(buf)
+    local parser = Parser.new(buf, lines)
+    local file = toml.parse_file(parser)
+    local diags = parser.diags
+
+    local manifest = Manifest.new()
+    for _, tbl in ipairs(file.tables) do
+        check_section(diags, manifest, tbl)
+    end
+
+    return manifest, diags
 end
 
 ---@param crate CargoCrate
@@ -631,8 +549,34 @@ end
 ---@param line_delta integer
 ---@return CargoCrate?
 function M.reparse_crate(crate, line_delta)
-    local parser = toml.Parser.for_crate(crate, line_delta)
-    local manifest = parse_root(parser)
+    -- Create a parser to the start of the lines range.
+    local range = crate:lines():offset(0, line_delta)
+    local lines = common.toml_lines(range.buf, 0, range.end_row)
+    local parser = Parser.new(range.buf, lines)
+    parser:rewind(vim.pos(range.buf, range.start_row, 0))
+
+    local manifest = Manifest.new()
+
+    if crate.syntax == CrateSyntax.TABLE then
+        local header = toml.parse_header(parser)
+        if not header then return nil end
+
+        local tbl = toml.parse_table(parser, header)
+        if not tbl then return end
+
+        check_section(parser.diags, manifest, tbl)
+    elseif crate.syntax == CrateSyntax.INLINE_TABLE or crate.syntax == CrateSyntax.PLAIN then
+        local decor_start = parser:pos()
+        parser:skip_whitespace(false)
+
+        local entry = toml.parse_entry(parser, decor_start)
+        if not entry then return end
+
+        check_crate(parser.diags, manifest, crate.section, entry)
+    else
+        error("unreachable")
+    end
+
     return manifest.crates[1]
 end
 

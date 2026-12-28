@@ -80,6 +80,7 @@ For more information about individual config options see |crates-config|.
         remove_enabled_default_features = true,
         remove_empty_features = true,
         insert_closing_quote = true,
+        insert_closing_delimiter = true,
         autoload = true,
         autoupdate = true,
         autoupdate_throttle = 250,
@@ -538,6 +539,12 @@ insert_closing_quote                      *crates-config-insert_closing_quote*
     Type: `boolean`, Default: `true`
 
     Insert a closing quote when updating or upgrading a version, if there is none.
+
+
+insert_closing_delimiter              *crates-config-insert_closing_delimiter*
+    Type: `boolean`, Default: `true`
+
+    Insert a closing brace or bracket when editing an unclosed inline-table or array.
 
 
 autoload                                              *crates-config-autoload*

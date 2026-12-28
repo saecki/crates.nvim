@@ -92,20 +92,7 @@ local function toggle_feature(ctx, line)
     end
 
     local lines_before = vim.api.nvim_buf_line_count(ctx.buf)
-    local feat_index = ctx.crate:feat_index(feat_name)
-    if selected_feature.name == "default" then
-        if feat_index ~= nil or ctx.crate:is_def_enabled() then
-            edit.disable_def_features(ctx.crate, feat_index)
-        else
-            edit.enable_def_features(ctx.crate)
-        end
-    else
-        if feat_index then
-            edit.disable_feature(ctx.crate, feat_index)
-        else
-            edit.enable_feature(ctx.crate, feat_name)
-        end
-    end
+    edit.toggle_feature(ctx.crate, feat_name)
     local lines_after = vim.api.nvim_buf_line_count(ctx.buf)
 
     -- Spans shift after an edit; stale columns would corrupt the next toggle.

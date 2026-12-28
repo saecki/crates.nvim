@@ -202,6 +202,7 @@ require("crates").setup {
     remove_enabled_default_features = true,
     remove_empty_features = true,
     insert_closing_quote = true,
+    insert_closing_delimiter = true,
     autoload = true,
     autoupdate = true,
     autoupdate_throttle = 250,

@@ -1,4 +1,18 @@
+-- A best effort, resilient TOML 1.1 parser.
+--
+-- Retain as much partial state as possible.
+--
+-- If a `parse_something()` function returns `nil`, it shouldn't have advanced
+-- the parser past any non-whitespace characters. This means, once the parser
+-- consumed any non-whitespace text, it should return some partial form of the
+-- syntax construct it started parsing.
+--
+-- The parser shouldn't silently skip text that it can't interpret.
+-- If unexpected text is encountered , an error should be generated.
+
 local util = require("crates.util")
+local types = require("crates.util.types")
+local LineRange = types.LineRange
 
 local M = {}
 
@@ -23,10 +37,47 @@ local TYPE_NAMES = {
 }
 M.TYPE_NAMES = TYPE_NAMES
 
+---@class TomlFile
+---Entries of the root table
+---@field entries TomlEntry[]
+---All tables and array-of-tables
+---@field tables TomlTable[]
 
--- Entries are key-value assignments --
+---@class TomlTable
+---@field lines LineRange
+---@field header TomlHeader
+---@field entries TomlEntry[]
+local Table = {}
 
----An assignment with a value
+---@param obj TomlTable
+---@return TomlTable
+function Table.new(obj)
+    return setmetatable(obj, { __index = Table })
+end
+
+---Find the index of the first entry with the key.
+---
+---@param key string
+---@return integer?
+function Table:key_index(key)
+    for i, entry in ipairs(self.entries) do
+        if entry.key and entry.key.text == key then
+            return i
+        end
+    end
+end
+
+---Either a table or array-of-tables header
+---@class TomlHeader
+---Range of the header, including the brackets `[]`.
+---@field range vim.Range
+---The list of dot-separated keys.
+---@field keys TomlKey[]
+---Whether this is an array header, enclosed in two pairs of brackets, e.g. `[[bin]]`.
+---@field is_array boolean
+
+---An assignment with a value.
+---
 ---@class TomlEntry
 ---The range of entry, excluding surrounding whitespace and the optional comma.
 ---@field range vim.Range
@@ -49,14 +100,13 @@ M.TYPE_NAMES = TYPE_NAMES
 ---The boolean value.
 ---@field value TomlBool
 
----@class TomlEntryStringArray: TomlEntry
+---@class TomlEntryArray: TomlEntry
 ---The array values.
 ---@field value TomlArray
 
 
--- Items are values inside an array --
-
 ---An array item.
+---
 ---@class TomlItem
 ---The range of entry, excluding surrounding whitespace and the optional comma.
 ---@field range vim.Range
@@ -70,6 +120,8 @@ M.TYPE_NAMES = TYPE_NAMES
 ---@class TomlItemString: TomlItem
 ---@field value TomlString
 
+---@class TomlItemBool: TomlItem
+---@field value TomlBool
 
 ---A TOML key. Can either be a bare identifier or a quoted string key.
 ---@class TomlKey
@@ -79,19 +131,31 @@ M.TYPE_NAMES = TYPE_NAMES
 ---@field quote Quotes?
 
 
----@class TomlValue
----Range of the literal value. String quotes are included.
----@field literal_range vim.Range
----The type of the value
----@field type TomlType
-
 ---@class TomlInlineTable: TomlValue
----The array may also contain values of other types or missing values, we retain
----them so we can achieve better edits, even when there are parsing errors.
+---The inline table entries.
 ---@field entries TomlEntry[]
 ---The range inside the array brackets.
 ---@field entries_range vim.Range
 ---@field unclosed boolean
+local InlineTable = {}
+
+---@param obj TomlInlineTable
+---@return TomlInlineTable
+function InlineTable.new(obj)
+    return setmetatable(obj, { __index = InlineTable })
+end
+
+---Find the index of the first entry with the key.
+---
+---@param key string
+---@return integer?
+function InlineTable:key_index(key)
+    for i, entry in ipairs(self.entries) do
+        if entry.key and entry.key.text == key then
+            return i
+        end
+    end
+end
 
 ---@class TomlArray: TomlValue
 ---The array may also contain values of other types or missing values, we retain
@@ -100,9 +164,48 @@ M.TYPE_NAMES = TYPE_NAMES
 ---The range inside the array brackets.
 ---@field items_range vim.Range
 ---@field unclosed boolean
+local Array = {}
 
----@class TomlBool: TomlValue
----@field value boolean
+---@param obj TomlArray
+---@return TomlArray
+function Array.new(obj)
+    return setmetatable(obj, { __index = Array })
+end
+
+---Find the index of the first item with the scalar value.
+---
+---@param scalar TomlScalar
+---@return integer?
+function Array:scalar_index(scalar)
+    for i, item in ipairs(self.items) do
+        if item.value then
+            if item.value.type == Type.STRING then
+                ---@cast item TomlItemString
+                if item.value.text == scalar then
+                    return i
+                end
+            elseif item.value.type == Type.BOOL then
+                ---@cast item TomlItemBool
+                if item.value.val == scalar then
+                    return i
+                end
+            end
+        end
+    end
+end
+
+---@class TomlValue
+---Range of the literal value. String quotes are included.
+---@field literal_range vim.Range
+---The type of the value
+---@field type TomlType
+
+
+---NOTE: This is missing integer, number, and date-time because we don't fully
+---parse those yet.
+---@alias TomlScalar
+---| string
+---| boolean
 
 ---@class TomlString: TomlValue
 ---@field text_range vim.Range
@@ -113,267 +216,8 @@ M.TYPE_NAMES = TYPE_NAMES
 ---@field s string
 ---@field e string?
 
-
----@class TomlDiag
----@field severity vim.diagnostic.Severity
----@field range vim.Range
----@field message string
-
----Trim a TOML comment off the end of the line.
----
----@param line string
----@return string
-local function trim_comment(line)
-    local uncommented = line:match("^([^#]*)#.*$")
-    return uncommented or line
-end
-
----@class Parser
----The current position of the parser within the buffer `lines`.
----@field private [1] vim.Pos
----All lines of the buffer that is being parser. Comments are trimmed off the
----end of the lines during construction.
----@field lines string[]
----
----Parsing diagnostics.
----@field diags TomlDiag[]
----
----The active dependency section. This is nil if none has been found or there
----was another section after it.
----@field current_dep_section CargoSection?
-local Parser = {}
-M.Parser = Parser
-
----Create a new parser with the buffer and line-array.
----
----@param buf integer
----@param lines string[]
----@return Parser
-function Parser.new(buf, lines)
-    ---@type Parser
-    local parser = {
-        vim.pos(buf, 0, 0),
-
-        lines = vim.iter(lines):map(trim_comment):totable(),
-        diags = {},
-    }
-    return setmetatable(parser, { __index = Parser })
-end
-
----Create a parser for the specified buffer.
----
----@param buf integer
----@return Parser
-function Parser.from_buf(buf)
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    return Parser.new(buf, lines)
-end
-
----Create a parser for reparsing the specified line range.
----
----@param crate CargoCrate
----@param line_delta integer
----@return Parser
-function Parser.for_crate(crate, line_delta)
-    local range = crate:lines()
-    range.end_row = range.end_row + line_delta
-
-    ---@type vim.Pos
-    local pos = vim.pos(range.buf, range.start_row, 0)
-    local lines = vim.api.nvim_buf_get_lines(range.buf, 0, -1, false)
-
-    -- Remove other lines, so the parser stops after the crate.
-    for i = range.end_row + 1, #lines do
-        table.remove(lines, i)
-    end
-
-    local parser = Parser.new(range.buf, lines)
-
-    -- Set the section, so crates are being parsed.
-    -- When the crate uses the table syntax, the section will be overwritten.
-    parser.current_dep_section = crate.section
-    parser[1] = pos
-
-    return parser
-end
-
----Rewind the parser to the specified position.
----
----@return vim.Pos
-function Parser:pos()
-    local p = self[1]
-    return vim.pos(p.buf, p.row, p.col)
-end
-
----Rewind the parser to the specified position.
----
----@param pos vim.Pos
-function Parser:rewind(pos)
-    self[1] = pos
-end
-
----Generate a parsing error.
----@param range vim.Range
----@param message string
-function Parser:error(range, message)
-    ---@type TomlDiag
-    local error = {
-        severity = vim.diagnostic.severity.ERROR,
-        range = range,
-        message = message,
-    }
-    table.insert(self.diags, error)
-end
-
----Generate a parsing warning.
----@param range vim.Range
----@param message string
-function Parser:warn(range, message)
-    ---@type TomlDiag
-    local warning = {
-        severity = vim.diagnostic.severity.WARN,
-        range = range,
-        message = message,
-    }
-    table.insert(self.diags, warning)
-end
-
----Whether the parser is at the end of the file.
----@return boolean
-function Parser:at_end()
-    if self[1].row >= #self.lines then
-        return true
-    end
-
-    if self[1].row + 1 == #self.lines then
-        return self:remainder() == ""
-    end
-
-    return false
-end
-
----Advance to the first column of the next line.
----
----If the end of the buffer is reached, the parser will be moved to the first
----non-existing line and will keep on returning only emtpy strings.
----@return boolean
-function Parser:next_line()
-    local next = self[1].row < #self.lines
-
-    if next then
-        self[1].row = self[1].row + 1
-    end
-    self[1].col = 0
-
-    return next
-end
-
----Advance the parser within the current line.
----
----0-based offset to add to the current position.
----@param offset integer
-function Parser:advance(offset)
-    self[1].col = self[1].col + offset
-end
-
----Return the remainder of the current line.
-function Parser:remainder()
-    if self[1].row >= #self.lines then
-        return ""
-    else
-        return self.lines[self[1].row + 1]:sub(self[1].col + 1)
-    end
-end
-
----Search for a pattern and advance the parser after that pattern, if it is found.
----
----The pattern is always anchored with a `^` prefix to the current position.
----
----Return piece of text that was matched the pattern.
----
----@param pattern string
----Inverse of the `plain` option of the `string.find` function.
----@param regex boolean
----@return string?
----@return vim.Range?
-function Parser:find(pattern, regex)
-    local remainder = self:remainder()
-    ---@type string
-    local text
-    if regex then
-        local anchored = "^" .. pattern
-        local start_offset, end_offset = remainder:find(anchored)
-        if not start_offset then
-            return nil, nil
-        end
-        assert(start_offset == 1)
-        text = remainder:sub(start_offset, end_offset)
-    else
-        if not vim.startswith(remainder, pattern) then
-            return nil, nil
-        end
-        text = pattern
-    end
-
-    local start_pos = self[1]
-    self:advance(text:len())
-    local end_pos = self[1]
-
-    ---@type vim.Range
-    local range = vim.range(start_pos, end_pos)
-
-    return text, range
-end
-
----Search for and consume a plain pattern directly after the cursor.
----
----@param pattern string
----@return boolean
-function Parser:eat(pattern)
-    if self:at(pattern) then
-        self:advance(pattern:len())
-        return true
-    else
-        return false
-    end
-end
-
----Search for a plain pattern directly after the cursor.
----
----@param pattern string
----@return boolean
-function Parser:at(pattern)
-    local remainder = self:remainder()
-    return vim.startswith(remainder, pattern)
-end
-
----Advance the praser until the next non-whitespace character.
----
----Whether to advance the parser until the next line, if no match was found within
----the current lines.
----@param advance_lines boolean
-function Parser:skip_whitespace(advance_lines)
-    local remainder = self:remainder()
-    while not self:at_end() do
-        local offset = remainder:find("[^%s]")
-
-        if offset ~= nil then
-            -- Found non-whitespace character.
-            self:advance(offset - 1)
-            return
-        end
-
-        if advance_lines then
-            -- Advance to the next line
-            self:next_line()
-            remainder = self:remainder()
-        else
-            -- Advance to the end of the line
-            self:advance(remainder:len())
-            return
-        end
-    end
-end
+---@class TomlBool: TomlValue
+---@field val boolean
 
 
 ---The stop-set is a set of characters the parser should stop at, if the string
@@ -438,6 +282,7 @@ local function parse_value(parser, string_stop_set)
         return vim.range(literal_start, parser:pos())
     end
 
+    -- TODO: Add support for date-times.
     if parser:at('"') or parser:at("'") then
         return parse_string(parser, string_stop_set)
     elseif parser:at("[") then
@@ -455,7 +300,7 @@ local function parse_value(parser, string_stop_set)
         return {
             literal_range = literal_range(),
             type = Type.BOOL,
-            value = true,
+            val = true,
         }
     elseif parser:at("f") then
         -- boolean
@@ -468,7 +313,7 @@ local function parse_value(parser, string_stop_set)
         return {
             literal_range = literal_range(),
             type = Type.BOOL,
-            value = false
+            val = false
         }
     elseif parser:find("[0-9]+", true) then
         -- int or float
@@ -526,6 +371,45 @@ function M.parse_key(parser, string_stop_set)
     end
 end
 
+---Parse one or more dot-separated keys.
+---
+---@param parser Parser
+---@param string_stop_set string
+---@return TomlKey[]?
+function M.parse_dotted_key(parser, string_stop_set)
+    string_stop_set = (string_stop_set or "") .. "%."
+
+    local first = M.parse_key(parser, string_stop_set)
+    if not first then
+        return
+    end
+
+    local keys = { first }
+
+    while not parser:at_end() do
+        parser:skip_whitespace(false)
+
+        local before_dot = parser:pos()
+        if not parser:eat(".") then
+            break
+        end
+
+        parser:skip_whitespace(false)
+
+        local key = M.parse_key(parser, string_stop_set)
+        if not key then
+            ---@type vim.Range
+            local error_range = vim.range(before_dot, parser:pos())
+            parser:error(error_range, "expected key")
+            break
+        end
+
+        table.insert(keys, key)
+    end
+
+    return keys
+end
+
 ---@param parser Parser
 ---@return TomlArray?
 function M.parse_array(parser)
@@ -541,13 +425,18 @@ function M.parse_array(parser)
     local decor_start = parser:pos()
     while not parser:at_end() do
         parser:skip_whitespace(true)
-        local range_start = parser:pos()
 
+        if parser:at("]") then
+            break
+        end
+
+        local range_start = parser:pos()
         -- Never advance past commas, when parsing crate features.
         local value = parse_value(parser, ",%]%}")
-
         local range_end = parser:pos()
+
         parser:skip_whitespace(true)
+
         local decor_end = parser:pos()
 
         local comma = parser:eat(",")
@@ -596,6 +485,8 @@ function M.parse_array(parser)
     if unclosed then
         -- Rewind parser to the end of the last valid item.
         local last = items[#items]
+        -- FIXME: Because the item range doesn't include the comma, the range
+        -- of the array will end before it.
         local range_end = last and util.range_end(last.range) or items_start
         parser:rewind(range_end)
         items_end = range_end
@@ -607,14 +498,13 @@ function M.parse_array(parser)
 
     local range_end = parser:pos()
 
-    ---@type TomlArray
-    return {
+    return Array.new({
         literal_range = vim.range(literal_start, range_end),
         type = Type.ARRAY,
         items = items,
         items_range = vim.range(items_start, items_end),
         unclosed = unclosed,
-    }
+    })
 end
 
 ---@param parser Parser
@@ -632,6 +522,10 @@ function M.parse_inline_table(parser)
     local decor_start = parser:pos()
     while not parser:at_end() do
         parser:skip_whitespace(true)
+
+        if parser:at("}") then
+            break
+        end
 
         local range_start = parser:pos()
         local entry = M.parse_entry(parser, decor_start, "%,%]%}")
@@ -690,6 +584,8 @@ function M.parse_inline_table(parser)
     if unclosed then
         -- Rewind parser to the end of the last valid item.
         local last = entries[#entries]
+        -- FIXME: Because the entry range doesn't include the comma, the range
+        -- of the inline-table will end before it.
         local range_end = last and util.range_end(last.range) or entries_start
         parser:rewind(range_end)
         entries_end = range_end
@@ -701,14 +597,13 @@ function M.parse_inline_table(parser)
 
     local range_end = parser:pos()
 
-    ---@type TomlInlineTable
-    return {
+    return InlineTable.new({
         literal_range = vim.range(literal_start, range_end),
         type = Type.INLINE_TABLE,
         entries = entries,
         entries_range = vim.range(entries_start, entries_end),
         unclosed = unclosed,
-    }
+    })
 end
 
 ---Parses a key-value pair.
@@ -723,6 +618,7 @@ end
 function M.parse_entry(parser, decor_start, string_stop_set)
     local range_start = parser:pos()
 
+    -- TODO: add support for dotted keys here.
     local key = M.parse_key(parser, (string_stop_set or "") .. "%.=")
     if not key then
         -- Allow missing keys, if there is an equals sign.
@@ -732,15 +628,6 @@ function M.parse_entry(parser, decor_start, string_stop_set)
 
         parser:error(vim.range(decor_start, range_start), "missing key before `=`")
     end
-
-    -- NOTE: Consider supporting dotted keys here.
-    -- Lookup in two steps: 1. by section key 2. by name
-    --
-    -- Keys of crates could then occur anywhere in the section, with other
-    -- crates being interspersed. Edits become significantly more complicated.
-    --
-    -- A first step could be to add parsing suport, and just bail on any
-    -- more complex edits.
 
     local key_end = parser:pos()
 
@@ -780,49 +667,189 @@ function M.parse_entry(parser, decor_start, string_stop_set)
     }
 end
 
+---@param parser Parser
+---@param message string
+local function expect_next_line(parser, message)
+    parser:skip_whitespace(false)
+
+    local remainder = parser:remainder()
+    if remainder ~= "" then
+        local unexpected_start = parser:pos()
+        parser:advance(remainder:len())
+
+        ---@type vim.Range
+        local error_range = vim.range(unexpected_start, parser:pos())
+        parser:error(error_range, message)
+    end
+
+    parser:next_line()
+end
 
 ---@param parser Parser
+---@return TomlHeader?
+function M.parse_header(parser)
+    local range_start = parser:pos()
+    if not parser:eat("[") then
+        return
+    end
+
+    parser:skip_whitespace(false)
+
+    -- Return if this is an array of tables.
+    local is_array = parser:eat("[")
+
+    parser:skip_whitespace(false)
+
+    local keys = M.parse_dotted_key(parser, "%]")
+    if not keys then
+        ---@type vim.Range
+        local error_range = vim.range(range_start, parser:pos())
+        local what = is_array and "array" or "table"
+        parser:error(error_range, "invalid " .. what .. " header, missing key")
+    end
+
+    parser:skip_whitespace(false)
+
+    local function expect_close_bracket()
+        if not parser:eat("]") then
+            local error_start = keys and util.range_end(keys[#keys].literal_range)
+            ---@type vim.Range
+            local error_range = vim.range(error_start, parser:pos())
+            local what = is_array and "array" or "table"
+            parser:error(error_range, "unclosed " .. what .. " header, missing `]`")
+        end
+    end
+
+    if is_array then
+        expect_close_bracket()
+    end
+
+    expect_close_bracket()
+
+    local range_end = parser:pos()
+
+    expect_next_line(parser, "unexpected text after table header")
+
+    ---@type TomlHeader
+    return {
+        range = vim.range(range_start, range_end),
+        keys = keys or {},
+        is_array = is_array,
+    }
+end
+
+---Parses entries until EOF or a table header is found.
+---@param parser Parser
+---@return TomlEntry[]
+local function parse_entries(parser)
+    ---@type TomlEntry[]
+    local entries = {}
+
+    while not parser:at_end() do
+        local decor_start = parser:pos()
+        parser:skip_whitespace(false)
+
+        if parser:at("[") then
+            break
+        end
+
+        local entry = M.parse_entry(parser, decor_start)
+        if entry then
+            table.insert(entries, entry)
+        end
+
+        local message = entry and "unexpected text after assignment" or "unexpected text"
+        expect_next_line(parser, message)
+    end
+
+    return entries
+end
+
+---@param parser Parser
+---@param header TomlHeader
+---@return TomlTable?
+function M.parse_table(parser, header)
+    local entries = parse_entries(parser)
+
+    local last = entries[#entries]
+    local last_line = last and last.range.end_row or header.range.end_row
+    local lines = LineRange.new(header.range.buf, header.range.start_row, last_line + 1)
+
+    return Table.new({
+        lines = lines,
+        header = header,
+        entries = entries,
+    })
+end
+
+---@param parser Parser
+---@return TomlFile
+function M.parse_file(parser)
+    ---@type TomlFile
+    local file = {
+        entries = {},
+        tables = {},
+    }
+
+    file.entries = parse_entries(parser)
+
+    while not parser:at_end() do
+        local header = M.parse_header(parser)
+        if header then
+            local tbl = M.parse_table(parser, header)
+            if tbl then
+                table.insert(file.tables, tbl)
+            end
+        else
+            expect_next_line(parser, "unexpected text")
+        end
+    end
+
+    return file
+end
+
+---@param diags ParserDiags
 ---@param type TomlType
 ---@param value TomlValue?
 ---@return boolean
-function M.expect(parser, type, value)
+function M.expect(diags, type, value)
     if value then
         if value.type == type then
             return true
         else
             local expected = TYPE_NAMES[type]
             local actual = TYPE_NAMES[value.type]
-            parser:error(value.literal_range, string.format("expected `%s` found `%s`", expected, actual))
+            diags:error(value.literal_range, string.format("expected `%s` found `%s`", expected, actual))
         end
     end
     return false
 end
 
----@param parser Parser
+---@param diags ParserDiags
 ---@param entry TomlEntry
----@return TomlEntryStringArray?
-function M.expect_entry_array(parser, entry)
-    if entry.value and M.expect(parser, Type.ARRAY, entry.value) then
-        ---@cast entry TomlEntryStringArray
+---@return TomlEntryArray?
+function M.expect_entry_array(diags, entry)
+    if entry.value and M.expect(diags, Type.ARRAY, entry.value) then
+        ---@cast entry TomlEntryArray
         return entry
     end
 end
 
----@param parser Parser
+---@param diags ParserDiags
 ---@param entry TomlEntry
 ---@return TomlEntryString?
-function M.expect_entry_string(parser, entry)
-    if entry.value and M.expect(parser, Type.STRING, entry.value) then
+function M.expect_entry_string(diags, entry)
+    if entry.value and M.expect(diags, Type.STRING, entry.value) then
         ---@cast entry TomlEntryString
         return entry
     end
 end
 
----@param parser Parser
+---@param diags ParserDiags
 ---@param entry TomlEntry
 ---@return TomlEntryBool?
-function M.expect_entry_bool(parser, entry)
-    if entry.value and M.expect(parser, Type.BOOL, entry.value) then
+function M.expect_entry_bool(diags, entry)
+    if entry.value and M.expect(diags, Type.BOOL, entry.value) then
         ---@cast entry TomlEntryBool
         return entry
     end

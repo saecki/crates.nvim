@@ -293,24 +293,26 @@ local function complete_crates(name, crate, cursor)
                 } }
             end
         else
+            local repr = crate.repr
+            local insert_index = edit.entry_insert_index(crate, "version")
             if crate.syntax == cargo.CrateSyntax.TABLE then
                 itemDefaults.insertTextFormat = InsertTextFormat.SNIPPET
                 local edit_start = util.range_start(name.literal_range)
-                local edit_end = util.range_end(crate.section.header_range)
+                local edit_end = util.range_end(crate.section.header.range)
                 itemDefaults.editRange = lsp_range(vim.range(edit_start, edit_end))
                 insertText = function(name, version)
                     return ('%s]\nversion = "${1:%s}"'):format(name, version)
                 end
             elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
-                local range, preceeding = edit.inline_table_insert_pos(crate, "vers")
-                assert(preceeding == false)
+                ---@cast repr TomlInlineTable
+                local range, replacement = edit.insert_container_item_edit(repr, insert_index, '"%s"')
                 additionalTextEdits = function(version)
                     return { {
                         range = lsp_range(range),
-                        newText = string.format(' version = "%s",', version),
+                        newText = string.format(replacement, version),
                     } }
                 end
-            else -- crate.syntax == toml.CrateSyntax.PLAIN
+            else
                 error("unreachable")
             end
         end
