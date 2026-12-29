@@ -51,14 +51,6 @@ local DEPENDENCY_KIND_MAP = {
     ["dev"] = ApiDependencyKind.DEV,
 }
 
----@class vim.json.DecodeOpts
----@class DecodeOpts
----@field luanil Luanil
-
----@class Luanil
----@field object boolean
----@field array boolean
-
 ---@type vim.json.decode.Opts
 local JSON_DECODE_OPTS = { luanil = { object = true, array = true } }
 
