@@ -22,6 +22,13 @@ function M.range_end(range)
     return vim.pos(range.buf, range.end_row, range.end_col)
 end
 
+---@param a vim.Range
+---@param b vim.Range
+---@return vim.Range
+function M.range_across(a, b)
+    return vim.range(a.buf, a.start_row, a.start_col, b.end_row, b.end_col)
+end
+
 ---@return integer
 function M.current_buf()
     return vim.api.nvim_get_current_buf()

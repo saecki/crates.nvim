@@ -227,10 +227,10 @@ function M.insert_container_item_edit(container, index, literal)
     local replace_start = util.range_start(list_range)
     local replace_end = util.range_end(list_range)
     if prev then
-        replace_start = util.range_end(prev.range)
+        replace_start = prev:range_end()
     end
     if next then
-        replace_end = util.range_start(next.range)
+        replace_end = next:range_start()
     end
 
     local replacement = literal
@@ -247,11 +247,11 @@ function M.insert_container_item_edit(container, index, literal)
             indent = indent .. buf_indent()
         end
 
-        local prefix = prev and "," or ""
+        local prefix = (prev and not prev.comma) and "," or ""
         -- Always insert a trailing comma, for multi-line containers.
         replacement = prefix .. "\n" .. indent .. replacement .. ",\n"
     else
-        local prefix = prev and ", " or padding
+        local prefix = prev and (not prev.comma and ", " or " ") or padding
         local suffix = next and ", " or padding
         replacement = prefix .. replacement .. suffix
     end
@@ -277,7 +277,7 @@ end
 
 ---@param entry TomlEntry
 local function remove_table_entry(entry)
-    local lines = LineRange.from_range(entry.range)
+    local lines = LineRange.from_range(entry:range())
     M.replace_lines(lines, {})
 end
 
@@ -285,11 +285,21 @@ end
 ---@param index integer
 ---The serialized literal that should be inserted
 ---@param literal string[]
-local function insert_table_entry(tbl, index, literal)
+---@return LineRange, string[]
+function M.insert_table_entry_edit(tbl, index, literal)
     local entry = tbl.entries[index]
-    local line = entry and entry.range.start_row or tbl.lines.end_row
+    local line = entry and entry:range_start().row or tbl.lines.end_row
     local lines = LineRange.pos(tbl.lines.buf, line)
-    M.replace_lines(lines, literal)
+    return lines, literal
+end
+
+---@param tbl TomlTable
+---@param index integer
+---The serialized literal that should be inserted
+---@param literal string[]
+local function insert_table_entry(tbl, index, literal)
+    local lines, replacement = M.insert_table_entry_edit(tbl, index, literal)
+    M.replace_lines(lines, replacement)
 end
 
 ---Removes the key and returns the crate's line-delta after editing.
@@ -384,7 +394,7 @@ function M.extract_crate_into_table(crate)
 
     if crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
         for _, entry in ipairs(crate.entries) do
-            vim.list_extend(new, M.get_range(entry.range))
+            vim.list_extend(new, M.get_range(entry.assign_range))
         end
     elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
         table.insert(new, 'version = "' .. crate.vers.value.text .. '"')
@@ -393,8 +403,7 @@ function M.extract_crate_into_table(crate)
     end
 
     -- Insert new crate section
-    local lines = crate.section:lines()
-    lines.start_row = lines.end_row
+    local lines = LineRange.pos(crate.range.buf, crate.section.lines.end_row)
     M.replace_lines(lines, new)
 
     -- Remove old crate
@@ -615,7 +624,7 @@ function M.use_git_source(crate, repo_url)
     if crate.syntax == cargo.CrateSyntax.PLAIN then
         M.replace_range(crate.vers.value.literal_range, "{ " .. literal .. " }")
     else
-        M.replace_range(crate.vers.range, literal)
+        M.replace_range(crate.vers.assign_range, literal)
     end
 end
 

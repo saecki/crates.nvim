@@ -215,6 +215,7 @@ For more information about individual config options see |crates-config|.
         },
         completion = {
             insert_closing_quote = true,
+            insert_closing_delimiter = true,
             text = {
                 prerelease = "  pre-release ",
                 yanked = "  yanked ",
@@ -544,7 +545,8 @@ insert_closing_quote                      *crates-config-insert_closing_quote*
 insert_closing_delimiter              *crates-config-insert_closing_delimiter*
     Type: `boolean`, Default: `true`
 
-    Insert a closing brace or bracket when editing an unclosed inline-table or array.
+    Insert a closing brace or bracket on completion for unclosed
+    table-headers, inline-tables, or arrays.
 
 
 autoload                                              *crates-config-autoload*
@@ -1341,6 +1343,14 @@ completion.insert_closing_quote
     Type: `boolean`, Default: `true`
 
     Insert a closing quote on completion if there is none.
+
+
+                           *crates-config-completion-insert_closing_delimiter*
+completion.insert_closing_delimiter
+    Type: `boolean`, Default: `true`
+
+    Insert a closing brace or bracket on completion for unclosed
+    table-headers, inline-tables, or arrays.
 
 
 completion.text                                *crates-config-completion-text*

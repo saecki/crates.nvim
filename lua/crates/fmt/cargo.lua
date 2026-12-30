@@ -31,7 +31,7 @@ end
 ---Range of the header text, including the brackets `[]`.
 ---@field header TomlHeader
 ---The end-inclusive last non-whitespace line of the section.
----@field last_line integer
+---@field lines LineRange
 ---
 ---Whether this is a workspace dependency.
 ---@field workspace boolean?
@@ -62,12 +62,6 @@ M.SectionKind = SectionKind
 ---@return CargoSection
 function Section.new(obj)
     return setmetatable(obj, { __index = Section })
-end
-
----@return LineRange
-function Section:lines()
-    local r = self.header.range
-    return LineRange.new(r.buf, r.start_row, self.last_line + 1)
 end
 
 ---@param override_name string?
@@ -357,18 +351,18 @@ local function check_crate(diags, manifest, section, entry)
     if value.type == toml.Type.STRING then
         ---@cast value TomlString
 
-        -- HACK: Create a fake entry without a key.
-        local vers = {
-            range = value.literal_range,
-            decor = value.literal_range,
+        -- HACK: Create a fake entry without a key. Maybe the `Crate` struct
+        -- could be more explicit about this?
+        local vers = toml.Entry.new({
+            assign_range = value.literal_range,
             value = value,
             reqs = semver.parse_requirements(value.text),
-            comma = false
-        }
+        })
+        ---@cast vers CargoCrateVers
 
         crate = Crate.new({
             explicit_name = entry.key,
-            range = entry.range,
+            range = entry:range(),
 
             section = section,
             dep_kind = DepKind.REGISTRY,
@@ -380,12 +374,11 @@ local function check_crate(diags, manifest, section, entry)
             -- Insert manually, because `set_crate_entry` skips entries without keys.
             vers = vers,
         })
-
     elseif value.type == toml.Type.INLINE_TABLE then
         ---@cast value TomlInlineTable
         crate = Crate.new({
             explicit_name = entry.key,
-            range = entry.range,
+            range = entry:range(),
 
             section = section,
             dep_kind = DepKind.REGISTRY,
@@ -394,7 +387,6 @@ local function check_crate(diags, manifest, section, entry)
             repr = value,
             entries = value.entries,
         })
-
     else
         local actual = toml.TYPE_NAMES[value.type]
         diags:error(
@@ -503,7 +495,7 @@ local function check_section(diags, manifest, tbl)
 
     local section = Section.new({
         header = tbl.header,
-        last_line = tbl.entries[#tbl.entries].range.end_row or tbl.header.range.end_row,
+        lines = tbl.lines,
 
         target = target,
         workspace = workspace,
@@ -566,10 +558,9 @@ function M.reparse_crate(crate, line_delta)
 
         check_section(parser.diags, manifest, tbl)
     elseif crate.syntax == CrateSyntax.INLINE_TABLE or crate.syntax == CrateSyntax.PLAIN then
-        local decor_start = parser:pos()
         parser:skip_whitespace(false)
 
-        local entry = toml.parse_entry(parser, decor_start)
+        local entry = toml.parse_entry(parser)
         if not entry then return end
 
         check_crate(parser.diags, manifest, crate.section, entry)

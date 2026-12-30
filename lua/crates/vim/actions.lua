@@ -196,7 +196,7 @@ local function remove_feature_dep_prefix_action(feat)
         local dep_start = util.range_start(feat.value.text_range)
         local dep_end = util.range_start(feat.value.text_range)
         dep_end.col = dep_end.col + 4
-        edit.replace_range(vim.range(dep_start, dep_end))
+        edit.replace_range(vim.range(dep_start, dep_end), "")
     end
 end
 
@@ -219,7 +219,7 @@ function M.get_actions()
         if diag.kind == CratesDiagnosticKind.SECTION_DUP then
             table.insert(actions, {
                 name = "remove duplicate section",
-                action = remove_diagnostic_range_action(diag),
+                action = remove_lines_action(diag.data["lines"]),
             })
         elseif diag.kind == CratesDiagnosticKind.SECTION_DUP_ORIG then
             table.insert(actions, {

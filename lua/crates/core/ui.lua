@@ -134,7 +134,7 @@ function M.display_loading(buf, crates)
     local buf_state = M.get_or_init(buf)
 
     for _, crate in ipairs(crates) do
-        local vers_line = crate.vers and crate.vers.range.start_row
+        local vers_line = crate.vers and crate.vers:range_start().row
             or crate.range.start_row
         buf_state.line_state[vers_line] = LineState.LOADING
 
