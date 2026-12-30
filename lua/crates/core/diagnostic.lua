@@ -32,7 +32,7 @@ local CrateScope = {
 ---@return CratesDiagnostic
 local function section_diagnostic(section, kind, severity, scope, data, message_args)
     local d = CratesDiagnostic.new({
-        range = section:lines():to_range(),
+        range = section.lines:to_range(),
         severity = severity,
         kind = kind,
         data = data,
@@ -68,15 +68,15 @@ local function crate_diagnostic(crate, kind, severity, scope, data, message_args
 
     if scope == CrateScope.VERS then
         if crate.vers then
-            d.range = crate.vers.range
+            d.range = crate.vers:range()
         end
     elseif scope == CrateScope.DEF then
         if crate.def then
-            d.range = crate.def.range
+            d.range = crate.def:range()
         end
     elseif scope == CrateScope.FEAT then
         if crate.feat then
-            d.range = crate.feat.range
+            d.range = crate.feat:range()
         end
     elseif scope == CrateScope.PACKAGE then
         d.range = crate:package().literal_range
@@ -143,12 +143,14 @@ function M.process_manifest(manifest, diags)
                 CratesDiagnosticKind.SECTION_DUP_ORIG,
                 vim.diagnostic.severity.HINT,
                 SectionScope.HEADER,
-                { lines = s_cache[key]:lines() }
+                { lines = s_cache[key].lines }
             ))
             table.insert(diagnostics, section_diagnostic(
                 section,
                 CratesDiagnosticKind.SECTION_DUP,
-                vim.diagnostic.severity.ERROR
+                vim.diagnostic.severity.ERROR,
+                nil,
+                { lines = section.lines }
             ))
         else
             s_cache[key] = section
@@ -220,7 +222,7 @@ function M.process_api_crate(crate, api_crate, diagnostics)
     ---@type CrateInfo
     local info = {
         range = crate.range,
-        vers_line = crate.vers and crate.vers.range.start_row or crate.range.start_row,
+        vers_line = crate.vers and crate.vers:range_start().row or crate.range.start_row,
         match_kind = MatchKind.NOMATCH,
     }
 

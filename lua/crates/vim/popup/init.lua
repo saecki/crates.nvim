@@ -49,7 +49,7 @@ local function line_crate_info()
 
     local function features_info()
         for _, cf in crate:feat_iter() do
-            if cf.range:has(cursor) then
+            if cf.value_range:has(cursor) then
                 info.feature = newest.features:get_feat(cf.value.text)
                 break
             end
@@ -74,21 +74,21 @@ local function line_crate_info()
             -- crate_info()
         end
     elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
-        if crate.vers and crate.vers.range:has(cursor) then
+        if crate.vers and crate.vers.assign_range:has(cursor) then
             versions_info()
-        elseif crate.feat and crate.feat.range:has(cursor) then
+        elseif crate.feat and crate.feat.assign_range:has(cursor) then
             features_info()
-        elseif crate.def and crate.def.range:has(cursor) then
+        elseif crate.def and crate.def.assign_range:has(cursor) then
             default_features_info()
         else
             -- crate_info()
         end
     elseif crate.syntax == cargo.CrateSyntax.TABLE then
-        if crate.vers and cursor.row == crate.vers.range.start_row then
+        if crate.vers and cursor.row == crate.vers:range_start().row then
             versions_info()
-        elseif crate.feat and LineRange.from_range(crate.feat.range):has(cursor.row) then
+        elseif crate.feat and LineRange.from_range(crate.feat:range()):has(cursor.row) then
             features_info()
-        elseif crate.def and cursor.row == crate.def.range.start_row then
+        elseif crate.def and cursor.row == crate.def:range_end().row then
             default_features_info()
         else
             -- crate_info()

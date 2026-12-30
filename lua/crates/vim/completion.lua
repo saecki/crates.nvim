@@ -8,41 +8,27 @@ local async = require("crates.util.async")
 local edit = require("crates.util.edit")
 local util = require("crates.util")
 
----@class CompletionSource
 local M = {}
 
----@class CompletionList
----@field isIncomplete boolean
----@field itemDefaults lsp.ItemDefaults?
----@field items CompletionItem[]
-
----@class CompletionItem
----@field label string
----@field labelDetails? CompletionItemLabelDetails
----@field detail string?
----@field kind integer? -- CompletionItemKind?
----@field deprecated boolean?
----@field sortText string?
----@field insertText string?
+---@class CompletionItem: lsp.CompletionItem
+---nvim-cmp extensions
 ---@field cmp CmpCompletionExtension?
 ---
---- blink.cmp extensions
+---blink.cmp extensions
 ---@field kind_name string?
 ---@field kind_icon string?
 ---@field kind_hl string?
-
----@class CompletionItemLabelDetails
----@field detail? string
----@field description? string
 
 ---@class CmpCompletionExtension
 ---@field kind_text string
 ---@field kind_hl_group string
 
 -- lsp spec: https://microsoft.github.io/language-server-protocol/specifications/specification-current
+---@type table<string, lsp.CompletionItemKind>
 local CompletionItemKind = {
     VALUE = 12,
 }
+---@type table<string, lsp.InsertTextFormat>
 local InsertTextFormat = {
     PLAIN_TEXT = 1,
     SNIPPET = 2,
@@ -66,28 +52,18 @@ local function contains_cursor(range, cursor)
     return range:has(cursor)
 end
 
----@return string[]
-function M.trigger_characters()
-    local chars = {
-        '"', "'", ".", "<", ">", "=", "^", "~",
-        "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
-    }
-    if state.cfg.completion.crates.enabled then
-        for _, v in ipairs {
-            'a', 'b', 'c', 'd', 'e', 'f', 'g',
-            'h', 'i', 'j', 'k', 'l', 'm', 'n',
-            'o', 'p', 'q', 'r', 's', 't', 'u',
-            'v', 'w', 'x', 'y', 'z', '-', '_',
-        } do
-            table.insert(chars, v)
-        end
-    end
-    return chars
-end
+M.TRIGGER_CHARACTERS = {
+    '"', "'", ".", "<", ">", "=", "^", "~", "+",
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+    "a", "b", "c", "d", "e", "f", "g",
+    "h", "i", "j", "k", "l", "m", "n",
+    "o", "p", "q", "r", "s", "t", "u",
+    "v", "w", "x", "y", "z", "-", "_",
+}
 
 ---@param crate CargoCrate
 ---@param versions ApiVersion[]
----@return CompletionList
+---@return lsp.CompletionList
 local function complete_versions(crate, versions)
     local items = {}
 
@@ -95,7 +71,7 @@ local function complete_versions(crate, versions)
 
     local edit_range = nil
     for _, req in ipairs(crate:vers_reqs()) do
-        local req_vers_range = req.vers_col:at_range(crate.vers.range)
+        local req_vers_range = req.vers_col:range_at(crate.vers:range_start())
         if contains_cursor(req_vers_range, cursor) then
             edit_range = lsp_range(req_vers_range)
             break
@@ -149,7 +125,7 @@ end
 ---@param crate CargoCrate
 ---@param quote Quotes?
 ---@param versions ApiVersion[]
----@return CompletionList
+---@return lsp.CompletionList
 local function complete_features(crate, quote, versions)
     local newest = util.get_newest(versions, crate:vers_reqs())
 
@@ -223,13 +199,12 @@ end
 ---@param name TomlKey|TomlString
 ---@param crate CargoCrate?
 ---@param cursor vim.Pos
----@return CompletionList?
+---@return lsp.CompletionList?
 local function complete_crates(name, crate, cursor)
-    -- TODO: compute prefix
     local prefix_len = cursor.col - name.text_range.start_col
     local prefix = name.text:sub(1, prefix_len)
 
-    if #prefix < state.cfg.completion.crates.min_chars then
+    if prefix:len() < state.cfg.completion.crates.min_chars then
         return
     end
 
@@ -279,11 +254,20 @@ local function complete_crates(name, crate, cursor)
         insertTextFormat = InsertTextFormat.PLAIN_TEXT,
         editRange = nil,
     }
-    local function insertText(name) return name end
+    ---@param name string
+    ---@param _version string
+    ---@return string
+    local function insertText(name, _version) return name end
+    ---@param _version string
+    ---@return lsp.TextEdit[]?
     local function additionalTextEdits(_version) end
 
     if crate then
         if crate.vers then
+            -- Replace the version.
+
+            ---@param version string
+            ---@return lsp.TextEdit[]?
             additionalTextEdits = function(version)
                 local parsed = semver.parse_version(version)
                 local text = edit.version_text(parsed, nil, crate.vers)
@@ -293,19 +277,41 @@ local function complete_crates(name, crate, cursor)
                 } }
             end
         else
+            -- Insert a new version entry.
+
             local repr = crate.repr
             local insert_index = edit.entry_insert_index(crate, "version")
+            local literal = 'version = "%s"'
             if crate.syntax == cargo.CrateSyntax.TABLE then
-                itemDefaults.insertTextFormat = InsertTextFormat.SNIPPET
+                ---@cast repr TomlTable
                 local edit_start = util.range_start(name.literal_range)
-                local edit_end = util.range_end(crate.section.header.range)
+                local edit_end = util.range_end(crate.section.header.keys_range)
                 itemDefaults.editRange = lsp_range(vim.range(edit_start, edit_end))
-                insertText = function(name, version)
-                    return ('%s]\nversion = "${1:%s}"'):format(name, version)
+
+                ---@param name string
+                ---@return string
+                insertText = function(name)
+                    if state.cfg.completion.insert_closing_delimiter and crate.section.header.unclosed then
+                        name = name .. string.rep("]", crate.section.header.unclosed)
+                    end
+                    return name
+                end
+
+                local lines, replacement = edit.insert_table_entry_edit(repr, insert_index, { literal })
+                local replacement = table.concat(replacement, "\n") .. "\n"
+                ---@param version string
+                ---@return lsp.TextEdit[]?
+                additionalTextEdits = function(version)
+                    return { {
+                        range = lsp_range(lines:to_range()),
+                        newText = string.format(replacement, version),
+                    } }
                 end
             elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
                 ---@cast repr TomlInlineTable
-                local range, replacement = edit.insert_container_item_edit(repr, insert_index, '"%s"')
+                local range, replacement = edit.insert_container_item_edit(repr, insert_index, literal)
+                ---@param version string
+                ---@return lsp.TextEdit[]?
                 additionalTextEdits = function(version)
                     return { {
                         range = lsp_range(range),
@@ -324,10 +330,12 @@ local function complete_crates(name, crate, cursor)
         end
     end
 
-    local results = {}
+    ---@type lsp.CompletionItem[]
+    local items = {}
     for _, r in ipairs(search) do
         local result = state.search_cache.results[r]
-        table.insert(results, {
+        ---@type lsp.CompletionItem
+        local item ={
             label = result.name,
             labelDetails = {
                 description = result.newest_version,
@@ -336,9 +344,11 @@ local function complete_crates(name, crate, cursor)
             detail = table.concat({ result.newest_version, result.description }, "\n"),
             textEditText = insertText(result.name, result.newest_version),
             additionalTextEdits = additionalTextEdits(result.newest_version),
-        })
+        }
+        table.insert(items, item)
     end
 
+    ---@type lsp.CompletionList
     return {
         -- Always set `isIncomplete = true`.
         -- A completion list that has isIncomplete set to false, might prevent a
@@ -346,12 +356,12 @@ local function complete_crates(name, crate, cursor)
         -- behavior, because normally the results will only get reduced by further
         -- characters typed.
         isIncomplete = true,
-        items = results,
+        items = items,
         itemDefaults = itemDefaults,
     }
 end
 
----@return CompletionList?
+---@return lsp.CompletionList?
 local function complete()
     local buf = util.current_buf()
 
@@ -424,12 +434,12 @@ local function complete()
     end
 end
 
----@return CompletionList?
+---@return lsp.CompletionList?
 function M.complete_sync()
     return complete()
 end
 
----@param callback fun(list: CompletionList?)
+---@param callback fun(list: lsp.CompletionList?)
 function M.complete(callback)
     vim.schedule(async.wrap(function()
         callback(complete())

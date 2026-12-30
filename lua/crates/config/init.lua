@@ -145,7 +145,8 @@ entry(M.schema, {
     type = BOOLEAN_TYPE,
     default = true,
     description = [[
-        Insert a closing brace or bracket when editing an unclosed inline-table or array.
+        Insert a closing brace or bracket on completion for unclosed
+        table-headers, inline-tables, or arrays.
     ]],
 })
 entry(M.schema, {
@@ -1363,6 +1364,15 @@ entry(schema_completion, {
     default = true,
     description = [[
         Insert a closing quote on completion if there is none.
+    ]],
+})
+entry(schema_completion, {
+    name = "insert_closing_delimiter",
+    type = BOOLEAN_TYPE,
+    default = true,
+    description = [[
+        Insert a closing brace or bracket on completion for unclosed
+        table-headers, inline-tables, or arrays.
     ]],
 })
 local schema_completion_text = section_entry(schema_completion, {

@@ -227,6 +227,7 @@ function LineRange:offset(start_offset, end_offset)
     return LineRange.new(self.buf, self.start_row + start_offset, self.end_row + end_offset)
 end
 
+---A column range.
 ---@class ColRange
 ---@field s integer -- 0-indexed inclusive
 ---@field e integer -- 0-indexed exclusive
@@ -240,16 +241,17 @@ function ColRange.new(s, e)
     return setmetatable({ s = s, e = e }, { __index = ColRange })
 end
 
---- Converts it into the expected format for LSP completion items
----@param range vim.Range
+--- Creates an absolutely positioned `vim.Range` from a relative column range.
+---
+---@param pos vim.Pos
 ---@return vim.Range
-function ColRange:at_range(range)
+function ColRange:range_at(pos)
     return vim.range(
-        range.buf,
-        range.start_row,
-        range.start_col + self.s,
-        range.start_row,
-        range.start_col + self.e
+        pos.buf,
+        pos.row,
+        pos.col + self.s,
+        pos.row,
+        pos.col + self.e
     )
 end
 

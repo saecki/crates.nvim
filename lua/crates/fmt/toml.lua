@@ -71,26 +71,51 @@ end
 ---@class TomlHeader
 ---Range of the header, including the brackets `[]`.
 ---@field range vim.Range
+---Range of the keys inside the brackets `[]`.
+---@field keys_range vim.Range
 ---The list of dot-separated keys.
 ---@field keys TomlKey[]
 ---Whether this is an array header, enclosed in two pairs of brackets, e.g. `[[bin]]`.
 ---@field is_array boolean
+---The number of unclosed brackets or `nil` if everything is properly closed.
+---@field unclosed integer?
 
 ---An assignment with a value.
 ---
 ---@class TomlEntry
----The range of entry, excluding surrounding whitespace and the optional comma.
----@field range vim.Range
----Range of the value including surrounding whitespace, but excluding the comma.
----@field decor vim.Range
+---The range of key-value assignment, excluding surrounding whitespace and the optional comma.
+---@field assign_range vim.Range
 ---The key of the entry.
 ---@field key TomlKey?
 ---The equals sign between key and value.
 ---@field eq vim.Range?
 ---The value of the entry.
 ---@field value TomlValue?
----Whether there is a comma after the `decor` range.
----@field comma boolean
+---The range of an optional following comma.
+---@field comma vim.Range?
+local Entry = {}
+M.Entry = Entry
+
+---@param obj TomlEntry
+---@return TomlEntry
+function Entry.new(obj)
+    return setmetatable(obj, { __index = Entry })
+end
+
+---@return vim.Pos
+function Entry:range_start()
+    return util.range_start(self.assign_range)
+end
+
+---@return vim.Pos
+function Entry:range_end()
+    return util.range_end(self.comma or self.assign_range)
+end
+
+---@return vim.Range
+function Entry:range()
+    return util.range_across(self.assign_range, self.comma or self.assign_range)
+end
 
 ---@class TomlEntryString: TomlEntry
 ---The text value of the string.
@@ -109,13 +134,33 @@ end
 ---
 ---@class TomlItem
 ---The range of entry, excluding surrounding whitespace and the optional comma.
----@field range vim.Range
----Range of the value including surrounding whitespace, but excluding the comma.
----@field decor vim.Range
+---@field value_range vim.Range
 ---The value of the entry.
 ---@field value TomlValue?
----Whether there is a comma after the `decor` range.
----@field comma boolean
+---The range of an optional following comma.
+---@field comma vim.Range?
+local Item = {}
+
+---@param obj TomlItem
+---@return TomlItem
+function Item.new(obj)
+    return setmetatable(obj, { __index = Item })
+end
+
+---@return vim.Pos
+function Item:range_start()
+    return util.range_start(self.value_range)
+end
+
+---@return vim.Pos
+function Item:range_end()
+    return util.range_end(self.comma or self.value_range)
+end
+
+---@return vim.Range
+function Item:range()
+    return util.range_across(self.value_range, self.comma or self.value_range)
+end
 
 ---@class TomlItemString: TomlItem
 ---@field value TomlString
@@ -129,7 +174,29 @@ end
 ---@field text_range vim.Range
 ---@field text string
 ---@field quote Quotes?
+---@field dot vim.Range?
+local Key = {}
 
+---@param obj TomlKey
+---@return TomlKey
+function Key.new(obj)
+    return setmetatable(obj, { __index = Key })
+end
+
+---@return vim.Pos
+function Key:range_start()
+    return util.range_start(self.literal_range)
+end
+
+---@return vim.Pos
+function Key:range_end()
+    return util.range_end(self.dot or self.literal_range)
+end
+
+---@return vim.Range
+function Key:range()
+    return util.range_across(self.literal_range, self.dot or self.literal_range)
+end
 
 ---@class TomlInlineTable: TomlValue
 ---The inline table entries.
@@ -342,13 +409,11 @@ end
 function M.parse_key(parser, string_stop_set)
     local key, key_range = parser:find("[a-zA-Z0-9_%-]+", true)
     if key and key_range then
-        ---@type TomlKey
-        return {
+        return Key.new({
             literal_range = key_range,
             text_range = key_range,
             text = key,
-            quote = nil,
-        }
+        })
     end
 
     --- If the string is unclosed, stop at:
@@ -362,12 +427,12 @@ function M.parse_key(parser, string_stop_set)
         end
 
         ---@type TomlKey
-        return {
+        return Key.new({
             literal_range = string.literal_range,
             text_range = string.text_range,
             text = string.text,
             quote = string.quote,
-        }
+        })
     end
 end
 
@@ -389,17 +454,20 @@ function M.parse_dotted_key(parser, string_stop_set)
     while not parser:at_end() do
         parser:skip_whitespace(false)
 
-        local before_dot = parser:pos()
+        local dot_start = parser:pos()
         if not parser:eat(".") then
             break
         end
+        local dot_end = parser:pos()
+
+        keys[#keys].dot = vim.range(dot_start, dot_end)
 
         parser:skip_whitespace(false)
 
         local key = M.parse_key(parser, string_stop_set)
         if not key then
             ---@type vim.Range
-            local error_range = vim.range(before_dot, parser:pos())
+            local error_range = vim.range(dot_end, parser:pos())
             parser:error(error_range, "expected key")
             break
         end
@@ -422,7 +490,6 @@ function M.parse_array(parser)
 
     ---@type TomlItem[]
     local items = {}
-    local decor_start = parser:pos()
     while not parser:at_end() do
         parser:skip_whitespace(true)
 
@@ -430,33 +497,28 @@ function M.parse_array(parser)
             break
         end
 
-        local range_start = parser:pos()
+        local value_start = parser:pos()
         -- Never advance past commas, when parsing crate features.
         local value = parse_value(parser, ",%]%}")
-        local range_end = parser:pos()
+        local value_end = parser:pos()
 
         parser:skip_whitespace(true)
 
-        local decor_end = parser:pos()
-
+        local comma_start = parser:pos()
         local comma = parser:eat(",")
+        local comma_end = parser:pos()
 
         if not value then
             ---@type vim.Range
-            local error_range = vim.range(decor_start, parser:pos())
+            local error_range = vim.range(parser:pos(), parser:pos())
             parser:error(error_range, "expected value")
         end
 
-        ---@type TomlItem
-        local item = {
-            range = vim.range(range_start, range_end),
-            decor = vim.range(decor_start, decor_end),
+        local item = Item.new({
+            value_range = vim.range(value_start, value_end),
             value = value,
-            comma = comma,
-        }
-
-        -- Set decor_start for the next item, before skipping whitespace.
-        decor_start = parser:pos()
+            comma = comma and vim.range(comma_start, comma_end) or nil,
+        })
 
         parser:skip_whitespace(true)
 
@@ -487,7 +549,7 @@ function M.parse_array(parser)
         local last = items[#items]
         -- FIXME: Because the item range doesn't include the comma, the range
         -- of the array will end before it.
-        local range_end = last and util.range_end(last.range) or items_start
+        local range_end = last and last:range_end() or items_start
         parser:rewind(range_end)
         items_end = range_end
 
@@ -519,7 +581,6 @@ function M.parse_inline_table(parser)
 
     ---@type TomlEntry[]
     local entries = {}
-    local decor_start = parser:pos()
     while not parser:at_end() do
         parser:skip_whitespace(true)
 
@@ -527,35 +588,28 @@ function M.parse_inline_table(parser)
             break
         end
 
-        local range_start = parser:pos()
-        local entry = M.parse_entry(parser, decor_start, "%,%]%}")
-        local range_end = parser:pos()
+        local assign_start = parser:pos()
+        local entry = M.parse_entry(parser, "%,%]%}")
+        local assign_end = parser:pos()
 
         parser:skip_whitespace(true)
 
-        local decor_end = parser:pos()
-
-        local comma = parser:eat(",")
-
         if not entry then
             ---@type vim.Range
-            local error_range = vim.range(decor_start, parser:pos())
+            local error_range = vim.range(assign_start, parser:pos())
             parser:error(error_range, "expected entry")
 
             -- Create entry, in case a comma was found
-            entry = {
-                decor = vim.range(decor_start, decor_end),
-                range = vim.range(range_start, range_end),
-                comma = comma,
-            }
-        else
-            entry.decor.end_row = decor_end.row
-            entry.decor.end_col = decor_end.col
-            entry.comma = comma
+            entry = Entry.new({
+                assign_range = vim.range(assign_start, assign_end),
+            })
         end
 
-        -- Set decor_start for the next item, before skipping whitespace.
-        decor_start = parser:pos()
+        local comma_start = parser:pos()
+        local comma = parser:eat(",")
+        local comma_end = parser:pos()
+
+        entry.comma = comma and vim.range(comma_start, comma_end) or nil
 
         parser:skip_whitespace(true)
 
@@ -586,7 +640,7 @@ function M.parse_inline_table(parser)
         local last = entries[#entries]
         -- FIXME: Because the entry range doesn't include the comma, the range
         -- of the inline-table will end before it.
-        local range_end = last and util.range_end(last.range) or entries_start
+        local range_end = last and last:range_end() or entries_start
         parser:rewind(range_end)
         entries_end = range_end
 
@@ -611,11 +665,12 @@ end
 ---This doesn't advance the parser to the next line, unless the value itself
 ---spans multiple lines. Even then, the parser is left immediately after it.
 ---
+---It won't parse the following optional comma.
+---
 ---@param parser Parser
----@param decor_start vim.Pos
 ---@param string_stop_set string?
 ---@return TomlEntry?
-function M.parse_entry(parser, decor_start, string_stop_set)
+function M.parse_entry(parser, string_stop_set)
     local range_start = parser:pos()
 
     -- TODO: add support for dotted keys here.
@@ -626,7 +681,7 @@ function M.parse_entry(parser, decor_start, string_stop_set)
             return
         end
 
-        parser:error(vim.range(decor_start, range_start), "missing key before `=`")
+        parser:error(vim.range(range_start, range_start), "missing key before `=`")
     end
 
     local key_end = parser:pos()
@@ -654,17 +709,12 @@ function M.parse_entry(parser, decor_start, string_stop_set)
 
     parser:skip_whitespace(false)
 
-    local decor_end = parser:pos()
-
-    ---@type TomlEntry
-    return {
-        range = vim.range(range_start, range_end),
-        decor = vim.range(decor_start, decor_end),
+    return Entry.new({
+        assign_range = vim.range(range_start, range_end),
         key = key,
         eq = vim.range(eq_start, eq_end),
         value = value,
-        comma = false,
-    }
+    })
 end
 
 ---@param parser Parser
@@ -700,7 +750,9 @@ function M.parse_header(parser)
 
     parser:skip_whitespace(false)
 
+    local keys_start = parser:pos()
     local keys = M.parse_dotted_key(parser, "%]")
+    local keys_end = parser:pos()
     if not keys then
         ---@type vim.Range
         local error_range = vim.range(range_start, parser:pos())
@@ -710,21 +762,35 @@ function M.parse_header(parser)
 
     parser:skip_whitespace(false)
 
-    local function expect_close_bracket()
+    ---@type integer?
+    local unclosed = nil
+    ---@param prev_end vim.Pos?
+    local function expect_close_bracket(prev_end)
+        local bracket_start = parser:pos()
         if not parser:eat("]") then
-            local error_start = keys and util.range_end(keys[#keys].literal_range)
+            prev_end = prev_end or keys and keys[#keys]:range_end() or range_start
             ---@type vim.Range
-            local error_range = vim.range(error_start, parser:pos())
+            local error_range = vim.range(prev_end, parser:pos())
             local what = is_array and "array" or "table"
             parser:error(error_range, "unclosed " .. what .. " header, missing `]`")
+
+            unclosed = (unclosed or 0) + 1
+        elseif prev_end and prev_end ~= bracket_start then
+            ---@type vim.Range
+            local error_range = vim.range(prev_end, bracket_start)
+            parser:error(error_range, "unclosed array header, no space is allowed between the two `]]`")
         end
     end
 
-    if is_array then
-        expect_close_bracket()
-    end
-
     expect_close_bracket()
+
+    local prev_end = parser:pos()
+
+    parser:skip_whitespace(false)
+
+    if is_array then
+        expect_close_bracket(prev_end)
+    end
 
     local range_end = parser:pos()
 
@@ -733,27 +799,29 @@ function M.parse_header(parser)
     ---@type TomlHeader
     return {
         range = vim.range(range_start, range_end),
+        keys_range = vim.range(keys_start, keys_end),
         keys = keys or {},
         is_array = is_array,
+        unclosed = unclosed,
     }
 end
 
----Parses entries until EOF or a table header is found.
+---Parse an entry per line until EOF or a table header is found.
+---
 ---@param parser Parser
 ---@return TomlEntry[]
-local function parse_entries(parser)
+local function parse_toplevel_entries(parser)
     ---@type TomlEntry[]
     local entries = {}
 
     while not parser:at_end() do
-        local decor_start = parser:pos()
         parser:skip_whitespace(false)
 
         if parser:at("[") then
             break
         end
 
-        local entry = M.parse_entry(parser, decor_start)
+        local entry = M.parse_entry(parser)
         if entry then
             table.insert(entries, entry)
         end
@@ -769,10 +837,10 @@ end
 ---@param header TomlHeader
 ---@return TomlTable?
 function M.parse_table(parser, header)
-    local entries = parse_entries(parser)
+    local entries = parse_toplevel_entries(parser)
 
     local last = entries[#entries]
-    local last_line = last and last.range.end_row or header.range.end_row
+    local last_line = last and last:range_end().row or header.range.end_row
     local lines = LineRange.new(header.range.buf, header.range.start_row, last_line + 1)
 
     return Table.new({
@@ -791,7 +859,7 @@ function M.parse_file(parser)
         tables = {},
     }
 
-    file.entries = parse_entries(parser)
+    file.entries = parse_toplevel_entries(parser)
 
     while not parser:at_end() do
         local header = M.parse_header(parser)

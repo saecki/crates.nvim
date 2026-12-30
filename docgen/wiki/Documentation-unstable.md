@@ -337,6 +337,7 @@ require("crates").setup {
     },
     completion = {
         insert_closing_quote = true,
+        insert_closing_delimiter = true,
         text = {
             prerelease = "  pre-release ",
             yanked = "  yanked ",

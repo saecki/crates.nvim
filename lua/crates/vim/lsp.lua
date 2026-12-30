@@ -9,7 +9,7 @@ local M = {
 }
 
 ---@class ServerOpts
----@field capabilities table
+---@field capabilities lsp.ServerCapabilities
 ---@field handlers table<string,fun(method: string, params: any, callback: function)>
 ---@field on_request fun(method: string, params: any)?
 ---@field on_notify fun(method: string, params: any)?
@@ -121,8 +121,8 @@ function M.start_server()
         capabilities = {
             codeActionProvider = state.cfg.lsp.actions,
             completionProvider = state.cfg.lsp.completion and {
-                triggerCharacters = completion.trigger_characters(),
-            },
+                triggerCharacters = completion.TRIGGER_CHARACTERS,
+            } or nil,
             hoverProvider = state.cfg.lsp.hover,
         },
         handlers = {
@@ -146,7 +146,7 @@ function M.start_server()
             end,
             ---@param _method string
             ---@param _params any
-            ---@param callback fun(err: nil, items: CompletionList?)
+            ---@param callback fun(err: nil, items: lsp.CompletionList?)
             ["textDocument/completion"] = function(_method, _params, callback)
                 completion.complete(function(items)
                     callback(nil, items)

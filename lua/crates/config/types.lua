@@ -175,6 +175,7 @@
 
 ---@class CompletionConfig
 ---@field insert_closing_quote boolean
+---@field insert_closing_delimiter boolean
 ---@field text CompletionTextConfig
 ---@field cmp CmpConfig
 ---@field blink BlinkConfig
@@ -383,6 +384,7 @@
 
 ---@class crates.UserCompletionConfig
 ---@field public insert_closing_quote? boolean
+---@field public insert_closing_delimiter? boolean
 ---@field public text? crates.UserCompletionTextConfig
 ---@field public cmp? crates.UserCmpConfig
 ---@field public blink? crates.UserBlinkConfig

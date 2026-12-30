@@ -190,7 +190,8 @@ function Parser:find(pattern, regex)
         text = pattern
     end
 
-    local start_pos = self[1]
+    -- Make a copy of the cursor position.
+    local start_pos = self:pos()
     self:advance(text:len())
     local end_pos = self[1]
 
