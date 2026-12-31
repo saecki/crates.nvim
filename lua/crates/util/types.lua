@@ -6,6 +6,7 @@ local M = {}
 ---@field vers_match ApiVersion?
 ---@field vers_update ApiVersion?
 ---@field vers_upgrade ApiVersion?
+---@field change_kind ChangeKind?
 ---@field match_kind MatchKind
 
 ---NOTE: Used to index the user configuration, so keys have to be in sync
@@ -15,6 +16,13 @@ M.MatchKind = {
     YANKED = "yanked",
     PRERELEASE = "prerelease",
     NOMATCH = "nomatch"
+}
+
+---NOTE: Used to index the user configuration, so keys have to be in sync
+---@enum ChangeKind
+M.ChangeKind = {
+    UPGRADE = "upgrade",
+    DOWNGRADE = "downgrade"
 }
 
 ---NOTE: Completion only shows a very minimal summary at the moment,
@@ -110,6 +118,7 @@ M.CratesDiagnosticKind = {
     FEAT_EXPLICIT_DEP = "feat_explicit_dep",
     -- warning
     VERS_UPGRADE = "vers_upgrade",
+    VERS_DOWNGRADE = "vers_downgrade",
     FEAT_DUP = "feat_dup",
     -- hint
     SECTION_DUP_ORIG = "section_dup_orig",

@@ -346,6 +346,14 @@ entry(schema_text, {
     ]],
 })
 entry(schema_text, {
+    name = "downgrade",
+    type = STRING_TYPE,
+    default = "   %s",
+    description = [[
+        Format string used when there is a downgrade candidate.
+    ]],
+})
+entry(schema_text, {
     name = "error",
     type = STRING_TYPE,
     default = "   Error fetching crate",
@@ -420,6 +428,14 @@ entry(schema_hl, {
     default = "CratesNvimUpgrade",
     description = [[
         Highlight group used when there is an upgrade candidate.
+    ]],
+})
+entry(schema_hl, {
+    name = "downgrade",
+    type = STRING_TYPE,
+    default = "CratesNvimDowngrade",
+    description = [[
+        Highlight group used when there is a downgrade candidate.
     ]],
 })
 entry(schema_hl, {
@@ -511,6 +527,12 @@ entry(schema_diagnostic, {
     name = "vers_upgrade",
     type = STRING_TYPE,
     default = "There is an upgrade available",
+    hidden = true,
+})
+entry(schema_diagnostic, {
+    name = "vers_downgrade",
+    type = STRING_TYPE,
+    default = "There is a downgrade available",
     hidden = true,
 })
 entry(schema_diagnostic, {

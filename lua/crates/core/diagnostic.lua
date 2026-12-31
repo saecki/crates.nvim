@@ -7,6 +7,7 @@ local types = require("crates.util.types")
 local CratesDiagnostic = types.CratesDiagnostic
 local CratesDiagnosticKind = types.CratesDiagnosticKind
 local MatchKind = types.MatchKind
+local ChangeKind = types.ChangeKind
 
 local M = {}
 
@@ -251,10 +252,17 @@ function M.process_api_crate(crate, api_crate, diagnostics)
                     info.vers_update = newest
                 end
             else
-                -- version does not match, upgrade available
+                -- version does not match, upgrade or downgrade available
                 local match, match_pre, match_yanked = util.get_newest(versions, crate:vers_reqs())
                 info.vers_match = match or match_pre or match_yanked
                 info.vers_upgrade = newest
+
+                local req = crate:vers_reqs()[1]
+                if req and semver.is_lower(newest.parsed, req.vers) then
+                    info.change_kind = ChangeKind.DOWNGRADE
+                else
+                    info.change_kind = ChangeKind.UPGRADE
+                end
 
                 if info.vers_match then
                     -- TODO: The comparison should return an integer.
@@ -264,9 +272,12 @@ function M.process_api_crate(crate, api_crate, diagnostics)
                 end
 
                 if state.cfg.enable_update_available_warning then
+                    local kind = info.change_kind == ChangeKind.DOWNGRADE
+                        and CratesDiagnosticKind.VERS_DOWNGRADE
+                        or CratesDiagnosticKind.VERS_UPGRADE
                     table.insert(diagnostics, crate_diagnostic(
                         crate,
-                        CratesDiagnosticKind.VERS_UPGRADE,
+                        kind,
                         vim.diagnostic.severity.WARN,
                         CrateScope.VERS
                     ))

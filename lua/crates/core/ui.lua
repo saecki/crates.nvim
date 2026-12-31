@@ -1,6 +1,7 @@
 local state = require("crates.core.state")
 local types = require("crates.util.types")
 local MatchKind = types.MatchKind
+local ChangeKind = types.ChangeKind
 
 ---@class Ui
 ---@field state table<integer,BufUiState>
@@ -101,9 +102,10 @@ function M.display_crate_info(infos)
             })
         end
         if info.vers_upgrade then
+            local kind = info.change_kind or ChangeKind.UPGRADE
             table.insert(virt_text, {
-                string.format(state.cfg.text.upgrade, info.vers_upgrade.num),
-                state.cfg.highlight.upgrade,
+                string.format(state.cfg.text[kind], info.vers_upgrade.num),
+                state.cfg.highlight[kind],
             })
         end
 

@@ -103,6 +103,7 @@ For more information about individual config options see |crates-config|.
             yanked = "   %s",
             nomatch = "   No match",
             upgrade = "   %s",
+            downgrade = "   %s",
             error = "   Error fetching crate",
         },
         highlight = {
@@ -113,6 +114,7 @@ For more information about individual config options see |crates-config|.
             yanked = "CratesNvimYanked",
             nomatch = "CratesNvimNoMatch",
             upgrade = "CratesNvimUpgrade",
+            downgrade = "CratesNvimDowngrade",
             error = "CratesNvimError",
         },
         popup = {
@@ -377,6 +379,22 @@ upgrade_all_crates({alt}: `boolean?`)            *crates.upgrade_all_crates()*
     See `crates.upgrade_crate()`.
 
 
+downgrade_crate({alt}: `boolean?`)                  *crates.downgrade_crate()*
+    Downgrade the crate on the current line.
+    If the {alt} flag is passed as true, the opposite of the |crates-config-smart_insert| config
+    option will be used to insert the version.
+
+
+downgrade_crates({alt}: `boolean?`)                *crates.downgrade_crates()*
+    Downgrade the crates on the lines visually selected.
+    See `crates.downgrade_crate()`.
+
+
+downgrade_all_crates({alt}: `boolean?`)        *crates.downgrade_all_crates()*
+    Downgrade all crates in the buffer.
+    See `crates.downgrade_crate()`.
+
+
 update_crate({alt}: `boolean?`)                        *crates.update_crate()*
     Update the crate on the current line.
     See `crates.upgrade_crate()`.
@@ -484,6 +502,9 @@ commands:
     - |crates.upgrade_crate()|
     - |crates.upgrade_crates()|
     - |crates.upgrade_all_crates()|
+    - |crates.downgrade_crate()|
+    - |crates.downgrade_crates()|
+    - |crates.downgrade_all_crates()|
     - |crates.update_crate()|
     - |crates.update_crates()|
     - |crates.update_all_crates()|
@@ -705,6 +726,12 @@ text.upgrade                                      *crates-config-text-upgrade*
     Format string used when there is an upgrade candidate.
 
 
+text.downgrade                                  *crates-config-text-downgrade*
+    Type: `string`, Default: `"   %s"`
+
+    Format string used when there is a downgrade candidate.
+
+
 text.error                                          *crates-config-text-error*
     Type: `string`, Default: `"   Error fetching crate"`
 
@@ -757,6 +784,12 @@ highlight.upgrade                            *crates-config-highlight-upgrade*
     Type: `string`, Default: `"CratesNvimUpgrade"`
 
     Highlight group used when there is an upgrade candidate.
+
+
+highlight.downgrade                        *crates-config-highlight-downgrade*
+    Type: `string`, Default: `"CratesNvimDowngrade"`
+
+    Highlight group used when there is a downgrade candidate.
 
 
 highlight.error                                *crates-config-highlight-error*
@@ -1632,6 +1665,9 @@ CratesNvimNoMatch                                *crates-hl-CratesNvimNoMatch*
     Default: links to |DiagnosticVirtualTextError|
 
 CratesNvimUpgrade                                *crates-hl-CratesNvimUpgrade*
+    Default: links to |DiagnosticVirtualTextWarn|
+
+CratesNvimDowngrade                            *crates-hl-CratesNvimDowngrade*
     Default: links to |DiagnosticVirtualTextWarn|
 
 CratesNvimError                                    *crates-hl-CratesNvimError*

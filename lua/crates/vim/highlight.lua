@@ -9,6 +9,7 @@ M.highlights = {
     { "CratesNvimYanked",                       { default = true, link = "DiagnosticVirtualTextError" } },
     { "CratesNvimNoMatch",                      { default = true, link = "DiagnosticVirtualTextError" } },
     { "CratesNvimUpgrade",                      { default = true, link = "DiagnosticVirtualTextWarn" } },
+    { "CratesNvimDowngrade",                    { default = true, link = "DiagnosticVirtualTextWarn" } },
     { "CratesNvimError",                        { default = true, link = "DiagnosticVirtualTextError" } },
 
     { "CratesNvimPopupTitle",                   { default = true, link = "Title" } },

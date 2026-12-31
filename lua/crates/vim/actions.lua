@@ -4,6 +4,7 @@ local util = require("crates.util")
 local edit = require("crates.util.edit")
 local types = require("crates.util.types")
 local CratesDiagnosticKind = types.CratesDiagnosticKind
+local ChangeKind = types.ChangeKind
 
 local M = {}
 
@@ -49,6 +50,30 @@ function M.upgrade_all_crates(alt)
     local cache = state.buf_cache[buf]
     if cache then
         edit.upgrade_crates(cache.manifest.crates, alt)
+    end
+end
+
+---@param alt boolean?
+function M.downgrade_crate(alt)
+    local crate = util.get_crate_at(util.cursor_pos())
+    if crate then
+        edit.downgrade_crates({ crate }, alt)
+    end
+end
+
+---@param alt boolean?
+function M.downgrade_crates(alt)
+    local range = util.selection_range()
+    local crates = util.get_crates_within(range)
+    edit.downgrade_crates(crates, alt)
+end
+
+---@param alt boolean?
+function M.downgrade_all_crates(alt)
+    local buf = util.current_buf()
+    local cache = state.buf_cache[buf]
+    if cache then
+        edit.downgrade_crates(cache.manifest.crates, alt)
     end
 end
 
@@ -282,9 +307,10 @@ function M.get_actions()
                 })
             end
             if info.vers_upgrade then
+                local downgrade = info.change_kind == ChangeKind.DOWNGRADE
                 table.insert(actions, {
-                    name = "upgrade crate",
-                    action = M.upgrade_crate,
+                    name = downgrade and "downgrade crate" or "upgrade crate",
+                    action = downgrade and M.downgrade_crate or M.upgrade_crate,
                 })
             end
         end
@@ -343,11 +369,15 @@ function M.get_actions()
 
         local has_update = false
         local has_upgrade = false
+        local has_downgrade = false
         for _, c in ipairs(section.crates) do
             local info = buf_cache.info[c:info_key()]
             if info then
                 has_update = has_update or (info.vers_update ~= nil)
-                has_upgrade = has_upgrade or (info.vers_upgrade ~= nil)
+                has_upgrade = has_upgrade or (
+                    info.vers_upgrade ~= nil and info.change_kind ~= ChangeKind.DOWNGRADE
+                )
+                has_downgrade = has_downgrade or (info.change_kind == ChangeKind.DOWNGRADE)
             end
         end
         if has_update then
@@ -360,6 +390,12 @@ function M.get_actions()
             table.insert(actions, {
                 name = "upgrade all crates in section",
                 action = function() edit.upgrade_crates(section.crates) end,
+            })
+        end
+        if has_downgrade then
+            table.insert(actions, {
+                name = "downgrade all crates in section",
+                action = function() edit.downgrade_crates(section.crates) end,
             })
         end
     end

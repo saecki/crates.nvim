@@ -225,6 +225,7 @@ require("crates").setup {
         yanked = "   %s",
         nomatch = "   No match",
         upgrade = "   %s",
+        downgrade = "   %s",
         error = "   Error fetching crate",
     },
     highlight = {
@@ -235,6 +236,7 @@ require("crates").setup {
         yanked = "CratesNvimYanked",
         nomatch = "CratesNvimNoMatch",
         upgrade = "CratesNvimUpgrade",
+        downgrade = "CratesNvimDowngrade",
         error = "CratesNvimError",
     },
     popup = {
@@ -467,6 +469,17 @@ require("crates").upgrade_crates(alt: boolean?)
 -- See `crates.upgrade_crate()`.
 require("crates").upgrade_all_crates(alt: boolean?)
 
+-- Downgrade the crate on the current line.
+-- If the `alt` flag is passed as true, the opposite of the `smart_insert` config
+-- option will be used to insert the version.
+require("crates").downgrade_crate(alt: boolean?)
+-- Downgrade the crates on the lines visually selected.
+-- See `crates.downgrade_crate()`.
+require("crates").downgrade_crates(alt: boolean?)
+-- Downgrade all crates in the buffer.
+-- See `crates.downgrade_crate()`.
+require("crates").downgrade_all_crates(alt: boolean?)
+
 -- Update the crate on the current line.
 -- See `crates.upgrade_crate()`.
 require("crates").update_crate(alt: boolean?)
@@ -535,6 +548,9 @@ corresponding functions. These are the functions available as commands:
 - `upgrade_crate()`
 - `upgrade_crates()`
 - `upgrade_all_crates()`
+- `downgrade_crate()`
+- `downgrade_crates()`
+- `downgrade_all_crates()`
 - `update_crate()`
 - `update_crates()`
 - `update_all_crates()`

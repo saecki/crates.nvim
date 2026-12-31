@@ -39,6 +39,7 @@
 ---@field yanked string
 ---@field nomatch string
 ---@field upgrade string
+---@field downgrade string
 ---@field error string
 
 ---@class HighlightConfig
@@ -49,6 +50,7 @@
 ---@field yanked string
 ---@field nomatch string
 ---@field upgrade string
+---@field downgrade string
 ---@field error string
 
 ---@class DiagnosticConfig
@@ -64,6 +66,7 @@
 ---@field crate_error_fetching string
 ---@field crate_name_case string
 ---@field vers_upgrade string
+---@field vers_downgrade string
 ---@field vers_pre string
 ---@field vers_yanked string
 ---@field vers_nomatch string
@@ -270,6 +273,7 @@
 ---@field public yanked? string
 ---@field public nomatch? string
 ---@field public upgrade? string
+---@field public downgrade? string
 ---@field public error? string
 
 ---@class crates.UserHighlightConfig
@@ -280,6 +284,7 @@
 ---@field public yanked? string
 ---@field public nomatch? string
 ---@field public upgrade? string
+---@field public downgrade? string
 ---@field public error? string
 
 ---@class crates.UserPopupConfig

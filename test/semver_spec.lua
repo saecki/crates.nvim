@@ -18,6 +18,16 @@ local function assert_error(version, requirement)
     end
 end
 
+describe("compare versions", function()
+    it("detects lower versions", function()
+        local version = semver.parse_version
+        assert.is_true(semver.is_lower(version("1.2.2"), version("1.2.3")))
+        assert.is_true(semver.is_lower(version("1.9.0"), version("2")))
+        assert.is_false(semver.is_lower(version("1.2.3"), version("1.2.3")))
+        assert.is_false(semver.is_lower(version("2.0.0"), version("1.9.9")))
+    end)
+end)
+
 describe("match requirements", function()
     it("caret", function()
         assert_match("2.0.3", "^2.0.3")

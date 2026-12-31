@@ -98,6 +98,20 @@ local M = {
     ---@type fun(alt: boolean?)
     upgrade_all_crates = actions.upgrade_all_crates,
 
+    ---Downgrade the crate on the current line.
+    ---If the `p#alt` flag is passed as true, the opposite of the `c#smart_insert` config
+    ---option will be used to insert the version.
+    ---@type fun(alt: boolean?)
+    downgrade_crate = actions.downgrade_crate,
+    ---Downgrade the crates on the lines visually selected.
+    ---See `f#crates.downgrade_crate()`.
+    ---@type fun(alt: boolean?)
+    downgrade_crates = actions.downgrade_crates,
+    ---Downgrade all crates in the buffer.
+    ---See `f#crates.downgrade_crate()`.
+    ---@type fun(alt: boolean?)
+    downgrade_all_crates = actions.downgrade_all_crates,
+
     ---Update the crate on the current line.
     ---See `f#crates.upgrade_crate()`.
     ---@type fun(alt: boolean?)

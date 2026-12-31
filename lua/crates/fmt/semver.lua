@@ -397,6 +397,23 @@ end
 ---@param version SemVer
 ---@param req SemVer
 ---@return boolean
+function M.is_lower(version, req)
+    if req.major and req.major ~= version.major then
+        return version.major < req.major
+    end
+    if req.minor and req.minor ~= version.minor then
+        return version.minor < req.minor
+    end
+    if req.patch and req.patch ~= version.patch then
+        return version.patch < req.patch
+    end
+
+    return M.compare_pre(version.pre, req.pre) < 0
+end
+
+---@param version SemVer
+---@param req SemVer
+---@return boolean
 local function matches_less(version, req)
     if req.major and req.major ~= version.major then
         return version.major < req.major

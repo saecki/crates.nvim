@@ -6,6 +6,7 @@ local SemVer = semver.SemVer
 local util = require("crates.util")
 local types = require("crates.util.types")
 local LineRange = types.LineRange
+local ChangeKind = types.ChangeKind
 
 local M = {}
 
@@ -635,10 +636,25 @@ function M.upgrade_crates(crates, alt)
         local cache = state.buf_cache[crate.range.buf]
         local info = cache.info[crate:info_key()]
         if info then
-            local version = info.vers_upgrade or info.vers_update
+            local version = info.vers_update
+            if info.vers_upgrade and info.change_kind ~= ChangeKind.DOWNGRADE then
+                version = info.vers_upgrade
+            end
             if version then
                 M.set_version(crate, version.parsed, alt)
             end
+        end
+    end
+end
+
+---@param crates CargoCrate[]
+---@param alt boolean?
+function M.downgrade_crates(crates, alt)
+    for _, crate in ipairs(crates) do
+        local cache = state.buf_cache[crate.range.buf]
+        local info = cache.info[crate:info_key()]
+        if info and info.change_kind == ChangeKind.DOWNGRADE and info.vers_upgrade then
+            M.set_version(crate, info.vers_upgrade.parsed, alt)
         end
     end
 end

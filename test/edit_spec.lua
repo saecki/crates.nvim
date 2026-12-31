@@ -1,6 +1,8 @@
 local config = require("crates.config")
 local state = require("crates.core.state")
 local cargo = require("crates.fmt.cargo")
+local semver = require("crates.fmt.semver")
+local types = require("crates.util.types")
 local edit = require("crates.util.edit")
 
 ---@param lines string[]
@@ -177,4 +179,52 @@ describe("edits", function()
             )
         end)
     end
+
+    it("separates upgrade and downgrade candidates", function()
+        local downgrade_buf, downgrade_crate = parse_crate({
+            '[dependencies]',
+            'serde = "1.2.3"',
+        })
+        state.buf_cache[downgrade_buf] = {
+            info = {
+                [downgrade_crate:info_key()] = {
+                    vers_upgrade = { parsed = semver.parse_version("1.2.2") },
+                    change_kind = types.ChangeKind.DOWNGRADE,
+                },
+            },
+        }
+        edit.upgrade_crates({ downgrade_crate })
+        assert.same(buf_lines(downgrade_buf), {
+            '[dependencies]',
+            'serde = "1.2.3"',
+        })
+        edit.downgrade_crates({ downgrade_crate })
+        assert.same(buf_lines(downgrade_buf), {
+            '[dependencies]',
+            'serde = "1.2.2"',
+        })
+
+        local upgrade_buf, upgrade_crate = parse_crate({
+            '[dependencies]',
+            'serde = "1.2.3"',
+        })
+        state.buf_cache[upgrade_buf] = {
+            info = {
+                [upgrade_crate:info_key()] = {
+                    vers_upgrade = { parsed = semver.parse_version("1.2.4") },
+                    change_kind = types.ChangeKind.UPGRADE,
+                },
+            },
+        }
+        edit.downgrade_crates({ upgrade_crate })
+        assert.same(buf_lines(upgrade_buf), {
+            '[dependencies]',
+            'serde = "1.2.3"',
+        })
+        edit.upgrade_crates({ upgrade_crate })
+        assert.same(buf_lines(upgrade_buf), {
+            '[dependencies]',
+            'serde = "1.2.4"',
+        })
+    end)
 end)
