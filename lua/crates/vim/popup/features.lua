@@ -68,7 +68,11 @@ local function toggle_feature(ctx, line)
             -- no direct explicit parent feature, so just toggle the implicit feature
         elseif vim.tbl_contains(parent_feat.members, feat_name) then
             if #parent_feat.members > 1 then
-                util.notify(vim.log.levels.INFO, "Cannot enable/disable '%s' directly; instead toggle its parent feature '%s'", feat_name, parent_name)
+                util.notify(
+                    vim.log.levels.INFO,
+                    "Cannot enable/disable '%s' directly; instead toggle its parent feature '%s'",
+                    feat_name, parent_name
+                )
                 return
             else
                 -- the explicit parent feature only contains the dependency feature, so toggle it instead
@@ -84,7 +88,11 @@ local function toggle_feature(ctx, line)
             end
 
             local parent_names = table.concat(parents, ", ")
-            util.notify(vim.log.levels.INFO, "Cannot enable/disable '%s' directly; instead toggle a parent feature: %s", feat_name, parent_names)
+            util.notify(
+                vim.log.levels.INFO,
+                "Cannot enable/disable '%s' directly; instead toggle a parent feature: %s",
+                feat_name, parent_names
+            )
             return
         end
 

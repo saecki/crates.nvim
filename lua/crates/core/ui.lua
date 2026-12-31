@@ -28,7 +28,7 @@ local LineState = {
 ---@param buf integer
 ---@return BufUiState
 function M.get_or_init(buf)
-    local buf_state  = M.state[buf] or {
+    local buf_state = M.state[buf] or {
         custom_diagnostics = {},
         diagnostics = {},
         line_state = {},

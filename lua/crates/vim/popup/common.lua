@@ -173,7 +173,7 @@ end
 local function popup_border()
     if state.cfg.popup.border ~= nil then
         return state.cfg.popup.border
-    elseif vim.version.ge(vim.version(), {0, 11, 0}) then
+    elseif vim.version.ge(vim.version(), { 0, 11, 0 }) then
         local winborder = vim.opt_global.winborder:get()
         ---@cast winborder string[]
 

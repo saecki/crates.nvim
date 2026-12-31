@@ -1962,7 +1962,8 @@ local function build_config(schema, user_config)
     return config
 end
 
----comment
+---Validate a user config and build a full config.
+---
 ---@param user_config table<string,any>?
 ---@return Config
 function M.build(user_config)

@@ -257,7 +257,7 @@ function M.process_api_crate(crate, api_crate, diagnostics)
                 info.vers_upgrade = newest
 
                 if info.vers_match then
-                -- TODO: The comparison should return an integer.
+                    -- TODO: The comparison should return an integer.
                     if crate.vers and crate.vers.value.text ~= edit.smart_version_text(info.vers_match.parsed, crate.vers) then
                         info.vers_update = info.vers_match
                     end
