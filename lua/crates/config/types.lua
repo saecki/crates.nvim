@@ -7,6 +7,7 @@
 ---@field smart_insert boolean
 ---@field remove_enabled_default_features boolean
 ---@field remove_empty_features boolean
+---@field infer_sorted_features boolean
 ---@field insert_closing_quote boolean
 ---@field insert_closing_delimiter boolean
 ---@field autoload boolean
@@ -238,6 +239,7 @@
 ---@field public smart_insert? boolean
 ---@field public remove_enabled_default_features? boolean
 ---@field public remove_empty_features? boolean
+---@field public infer_sorted_features? boolean
 ---@field public insert_closing_quote? boolean
 ---@field public insert_closing_delimiter? boolean
 ---@field public autoload? boolean

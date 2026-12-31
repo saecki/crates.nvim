@@ -66,67 +66,57 @@ function M.selection_range()
 end
 
 ---@param buf integer
----@return table<string, CargoCrate>?
-function M.get_buf_crates(buf)
-    local cache = state.buf_cache[buf]
-    return cache and cache.crates
-end
-
----@param buf integer
----@return table<string, CrateInfo>?
-function M.get_buf_info(buf)
-    local cache = state.buf_cache[buf]
-    return cache and cache.info
-end
-
----@param buf integer
 ---@return CratesDiagnostic[]?
 function M.get_buf_diagnostics(buf)
     local cache = state.buf_cache[buf]
     return cache and cache.diagnostics
 end
 
----@param buf integer
----@param key string
----@return CrateInfo?
-function M.get_crate_info(buf, key)
-    local info = M.get_buf_info(buf)
-    return info and info[key]
-end
-
 ---@param range vim.Range
----@return table<string,CargoCrate>
+---@return CargoCrate[]
 function M.get_crates_within(range)
     local cache = state.buf_cache[range.buf]
-    local crates = cache and cache.crates
-    if not crates then
+    if not cache then
         return {}
     end
 
     ---@type table<string,CargoCrate>
-    local line_crates = {}
-    for k, c in pairs(crates) do
-        if not range:intersect(c.range):is_empty() then
-            line_crates[k] = c
+    local crates = {}
+    for _, crate in ipairs(cache.manifest.crates) do
+        if range:intersect(crate.range) ~= nil then
+            table.insert(crates, crate)
         end
     end
 
-    return line_crates
+    return crates
 end
 
 ---@param pos vim.Pos
----@return string?
 ---@return CargoCrate?
 function M.get_crate_at(pos)
     local cache = state.buf_cache[pos.buf]
-    local crates = cache and cache.crates
-    if not crates then
+    if not cache then
         return nil
     end
 
-    for k, c in pairs(crates) do
-        if c.range:has(pos) then
-            return k, c
+    for _, crate in ipairs(cache.manifest.crates) do
+        if crate.range:has(pos) then
+            return crate
+        end
+    end
+end
+
+---@param pos vim.Pos
+---@return CargoSection?
+function M.get_section_at(pos)
+    local cache = state.buf_cache[pos.buf]
+    if not cache then
+        return nil
+    end
+
+    for _, section in ipairs(cache.manifest.sections) do
+        if section.tbl.header.range:has(pos) then
+            return section
         end
     end
 end

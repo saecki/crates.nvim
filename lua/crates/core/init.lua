@@ -16,36 +16,35 @@ local M = {
 ---@type fun(crate_name: string)
 M.load_crate = async.wrap(function(crate_name)
     -- PERF: Do all debounced state updates layer the ui updates?
-    local crate, cancelled = api.fetch_crate(crate_name)
-    local versions = crate and crate.versions
+    local api_crate, cancelled = api.fetch_crate(crate_name)
     if cancelled then
         return
     end
+    ---@cast api_crate -nil
 
-    ---@cast versions -nil
-    if crate and next(versions) then
-        state.api_cache[crate.name] = crate
+    if api_crate and next(api_crate.versions) then
+        state.api_cache[api_crate.name] = api_crate
     end
 
     -- PERF: add lookup table from normalized package name to `TomlCrate`
     for buf, cache in pairs(state.buf_cache) do
         -- update crate in all dependency sections
-        for k, c in pairs(cache.crates) do
+        for _, crate in ipairs(cache.manifest.crates) do
             -- Don't try to fetch info from crates.io if it's a local or git crate,
             -- or from a registry other than crates.io
             -- TODO: Once there is workspace support, resolve the crate
-            if c.dep_kind ~= cargo.DepKind.REGISTRY or c.registry ~= nil then
+            if crate.dep_kind ~= cargo.DepKind.REGISTRY or crate.registry ~= nil then
                 goto continue
             end
 
-            if c:package().text == crate_name and vim.api.nvim_buf_is_loaded(buf) then
-                local c_diagnostics = {}
-                local info = diagnostic.process_api_crate(c, crate, c_diagnostics)
-                cache.info[k] = info
-                vim.list_extend(cache.diagnostics, c_diagnostics)
+            if crate:package().text == crate_name and vim.api.nvim_buf_is_loaded(buf) then
+                local crate_diags = {}
+                local info = diagnostic.process_api_crate(crate, api_crate, crate_diags)
+                cache.info[crate:info_key()] = info
+                vim.list_extend(cache.diagnostics, crate_diags)
 
                 ui.display_crate_info({ info })
-                ui.display_diagnostics(buf, {}, c_diagnostics)
+                ui.display_diagnostics(buf, {}, crate_diags)
             end
 
             ::continue::
@@ -64,20 +63,19 @@ local function update(buf, reload)
     end
 
     local manifest, diags = cargo.parse_manifest(buf)
-    local crate_cache, diagnostics = diagnostic.process_manifest(manifest, diags)
+    local diagnostics = diagnostic.process_manifest(manifest, diags)
     ---@type BufCache
     local cache = {
-        crates = crate_cache,
+        manifest = manifest,
         info = {},
         diagnostics = diagnostics,
-        working_crates = manifest.working_crates,
     }
     state.buf_cache[buf] = cache
 
     local crates_info = {}
     local crates_loading = {}
     local custom_diagnostics = {}
-    for k, c in pairs(crate_cache) do
+    for _, c in ipairs(manifest.crates) do
         -- Don't try to fetch info from crates.io if it's a local or git crate,
         -- or from a registry other than crates.io
         -- TODO: Once there is workspace support, resolve the crate
@@ -88,7 +86,7 @@ local function update(buf, reload)
         local api_crate = state.api_cache[c:package().text]
         if not reload and api_crate then
             local info = diagnostic.process_api_crate(c, api_crate, custom_diagnostics)
-            cache.info[k] = info
+            cache.info[c:info_key()] = info
 
             table.insert(crates_info, info)
         else

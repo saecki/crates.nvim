@@ -360,6 +360,49 @@ function M.set_entry(crate, key, literal)
     end
 end
 
+---@class Sortable
+---@field range vim.Range
+---@field sort_key string
+
+---Sort the provided iterator items using the provided `sort_key`.
+---
+---Assumes the iterator returns items with ordered item ranges.
+---
+---@param iter fun(): Sortable?
+function M.sort_items(iter)
+    ---@class SortItem
+    ---@field old_index integer
+    ---@field literal string[]
+    ---@field sort_key string
+
+    ---@type vim.Range[]
+    local ranges = {}
+    ---@type SortItem[]
+    local items = {}
+    local i = 1
+    for sortable in iter do
+        local literal = M.get_range(sortable.range)
+        ---@type SortItem
+        local item = { old_index = i, literal = literal, sort_key = sortable.sort_key }
+        table.insert(items, item)
+        table.insert(ranges, sortable.range)
+        i = i + 1
+    end
+
+    -- Sort the items.
+    table.sort(items, function(a, b)
+        return a.sort_key < b.sort_key
+    end)
+
+    -- Make edits in reverse order, so the
+    for new_idx = #items, 1, -1 do
+        local item = items[new_idx]
+        if item.old_index ~= new_idx then
+            M.replace_range(ranges[new_idx], item.literal)
+        end
+    end
+end
+
 ---@param crate CargoCrate
 ---@param additional string?
 function M.expand_plain_crate_to_inline_table(crate, additional)
@@ -387,23 +430,20 @@ function M.extract_crate_into_table(crate)
         return
     end
 
-    local new = {
-        "",
-        crate.section:display(crate.explicit_name.text),
-    }
+    local new = { "", crate.section:display(crate.explicit_name.text) }
 
     if crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
         for _, entry in ipairs(crate.entries) do
             vim.list_extend(new, M.get_range(entry.assign_range))
         end
-    elseif crate.syntax == cargo.CrateSyntax.INLINE_TABLE then
+    elseif crate.syntax == cargo.CrateSyntax.PLAIN then
         table.insert(new, 'version = "' .. crate.vers.value.text .. '"')
     else
         error("unreachable")
     end
 
     -- Insert new crate section
-    local lines = LineRange.pos(crate.range.buf, crate.section.lines.end_row)
+    local lines = LineRange.pos(crate.range.buf, crate.section.tbl.lines.end_row)
     M.replace_lines(lines, new)
 
     -- Remove old crate
@@ -577,33 +617,31 @@ function M.set_version(crate, version, alt, prev_vers)
     M.set_entry(crate, "version", literal)
 end
 
----@param crates table<string,CargoCrate>
----@param info table<string,CrateInfo>
+---@param crates CargoCrate[]
 ---@param alt boolean?
-function M.upgrade_crates(crates, info, alt)
-    for k, c in pairs(crates) do
-        local i = info[k]
-
-        if i then
-            local version = i.vers_upgrade or i.vers_update
+function M.upgrade_crates(crates, alt)
+    for _, crate in ipairs(crates) do
+        local cache = state.buf_cache[crate.range.buf]
+        local info = cache.info[crate:info_key()]
+        if info then
+            local version = info.vers_upgrade or info.vers_update
             if version then
-                M.set_version(c, version.parsed, alt)
+                M.set_version(crate, version.parsed, alt)
             end
         end
     end
 end
 
----@param crates table<string,CargoCrate>
----@param info table<string,CrateInfo>
+---@param crates CargoCrate[]
 ---@param alt boolean?
-function M.update_crates(crates, info, alt)
-    for k, c in pairs(crates) do
-        local i = info[k]
-
-        if i then
-            local version = i.vers_update
+function M.update_crates(crates, alt)
+    for _, crate in ipairs(crates) do
+        local cache = state.buf_cache[crate.range.buf]
+        local info = cache.info[crate:info_key()]
+        if info then
+            local version = info.vers_update
             if version then
-                M.set_version(c, version.parsed, alt)
+                M.set_version(crate, version.parsed, alt)
             end
         end
     end
@@ -629,11 +667,23 @@ function M.use_git_source(crate, repo_url)
 end
 
 ---@param crate CargoCrate
----@param feature string
-function M.enable_feature(crate, feature)
-    local literal = '"' .. feature .. '"'
+---@param feat_name string
+function M.enable_feature(crate, feat_name)
+    local literal = '"' .. feat_name .. '"'
     if crate.feat then
         local index = #crate.feat.value.items + 1
+
+        -- Check if the feature list is sorted, and find the index at which
+        -- the ordered item should be inserted.
+        if state.cfg.infer_sorted_features and crate:feat_is_sorted() then
+            for i, feat in crate:feat_iter() do
+                if feat.value.text > feat_name then
+                    index = i
+                    break
+                end
+            end
+        end
+
         insert_container_item(crate.feat.value, index, literal)
     else
         M.set_entry(crate, "features", "[" .. literal .. "]")
@@ -689,6 +739,37 @@ function M.toggle_feature(crate, name)
             M.enable_feature(crate, name)
         end
     end
+end
+
+---@param crate CargoCrate
+function M.sort_features(crate)
+    ---@param _i integer
+    ---@param item CargoFeature
+    ---@return Sortable
+    local function sortable_features(_i, item)
+        return { range = item.value_range, sort_key = item.value.text }
+    end
+
+    M.sort_items(vim.iter(crate:feat_iter()):map(sortable_features))
+end
+
+---@param tbl TomlTable
+function M.sort_table(tbl)
+    ---@param entry TomlEntry
+    ---@return Sortable
+    local function sortable_table_entries(entry)
+        return {
+            -- Move entire table lines.
+            range = LineRange.from_range(entry.assign_range):to_range(),
+            sort_key = entry.key.text,
+        }
+    end
+
+    M.sort_items(vim.iter(tbl.entries)
+        ---@param entry TomlEntry
+        ---@return boolean
+        :filter(function(entry) return entry.key ~= nil end)
+        :map(sortable_table_entries))
 end
 
 return M

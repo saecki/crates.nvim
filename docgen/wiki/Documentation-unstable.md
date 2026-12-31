@@ -201,6 +201,7 @@ require("crates").setup {
     smart_insert = true,
     remove_enabled_default_features = true,
     remove_empty_features = true,
+    infer_sorted_features = true,
     insert_closing_quote = true,
     insert_closing_delimiter = true,
     autoload = true,
@@ -475,13 +476,18 @@ require("crates").update_crates(alt: boolean?)
 -- Update all crates in the buffer.
 -- See `crates.upgrade_crate()`.
 require("crates").update_all_crates(alt: boolean?)
+-- Convert crate dependency to use a git source instead of version number.
+require("crates").use_git_source()
+
+-- Sort the crates inside a dependency section.
+require("crates").sort_crates()
+-- Sort the crate features alphabetically.
+require("crates").sort_crate_features()
 
 -- Expand a plain crate declaration into an inline table.
 require("crates").expand_plain_crate_to_inline_table()
 -- Extract an crate declaration from a dependency section into a table.
 require("crates").extract_crate_into_table()
--- Convert crate dependency to use a git source instead of version number.
-require("crates").use_git_source()
 
 -- Open the homepage of the crate on the current line.
 require("crates").open_homepage()
@@ -533,6 +539,8 @@ corresponding functions. These are the functions available as commands:
 - `update_crates()`
 - `update_all_crates()`
 - `use_git_source()`
+- `sort_crates()`
+- `sort_crate_features()`
 - `expand_plain_crate_to_inline_table()`
 - `extract_crate_into_table()`
 - `open_homepage()`

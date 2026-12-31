@@ -27,10 +27,9 @@ function ApiCache:__newindex(key, value)
 end
 
 ---@class BufCache
----@field crates table<string,CargoCrate>
+---@field manifest CargoManifest
 ---@field info table<string,CrateInfo>
 ---@field diagnostics CratesDiagnostic[]
----@field working_crates WorkingCrate[]
 
 ---@class SearchCache
 ---@field searches table<string, string[]>
@@ -50,6 +49,8 @@ local State = {
         searches = {},
     },
     visible = true,
+
+    normalize_crate_name = normalize_crate_name,
 }
 
 function State:clear_cache()

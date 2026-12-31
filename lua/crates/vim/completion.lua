@@ -285,14 +285,14 @@ local function complete_crates(name, crate, cursor)
             if crate.syntax == cargo.CrateSyntax.TABLE then
                 ---@cast repr TomlTable
                 local edit_start = util.range_start(name.literal_range)
-                local edit_end = util.range_end(crate.section.header.keys_range)
+                local edit_end = util.range_end(repr.header.keys_range)
                 itemDefaults.editRange = lsp_range(vim.range(edit_start, edit_end))
 
                 ---@param name string
                 ---@return string
                 insertText = function(name)
-                    if state.cfg.completion.insert_closing_delimiter and crate.section.header.unclosed then
-                        name = name .. string.rep("]", crate.section.header.unclosed)
+                    if state.cfg.completion.insert_closing_delimiter and repr.header.unclosed then
+                        name = name .. string.rep("]", repr.header.unclosed)
                     end
                     return name
                 end
@@ -374,7 +374,7 @@ local function complete()
 
     -- Working crate name completion.
     if state.cfg.completion.crates.enabled then
-        local working_crates = state.buf_cache[buf].working_crates
+        local working_crates = state.buf_cache[buf].manifest.working_crates
         for _, wcrate in ipairs(working_crates) do
             if contains_cursor(wcrate.name.text_range, cursor) then
                 return complete_crates(wcrate.name, nil, cursor);
@@ -382,7 +382,7 @@ local function complete()
         end
     end
 
-    local _, crate = util.get_crate_at(cursor)
+    local crate = util.get_crate_at(cursor)
     if not crate then
         return
     end
@@ -406,7 +406,7 @@ local function complete()
         end
 
         cursor = util.cursor_pos()
-        _, crate = util.get_crate_at(cursor)
+        crate = util.get_crate_at(cursor)
         if not crate then
             return
         end

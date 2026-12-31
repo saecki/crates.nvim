@@ -32,7 +32,7 @@ local CrateScope = {
 ---@return CratesDiagnostic
 local function section_diagnostic(section, kind, severity, scope, data, message_args)
     local d = CratesDiagnostic.new({
-        range = section.lines:to_range(),
+        range = section.tbl.lines:to_range(),
         severity = severity,
         kind = kind,
         data = data,
@@ -40,7 +40,7 @@ local function section_diagnostic(section, kind, severity, scope, data, message_
     })
 
     if scope == SectionScope.HEADER then
-        d.range = section.header.range
+        d.range = section.tbl.header.range
     end
 
     return d
@@ -99,17 +99,17 @@ local function feat_diagnostic(feat, kind, severity, data)
     })
 end
 
+-- TODO: This could probably be done directly in `parse_manifest()`.
 ---@param manifest CargoManifest
 ---@param diags ParserDiag[]
----@return table<string,CargoCrate>
 ---@return CratesDiagnostic[]
 function M.process_manifest(manifest, diags)
     ---@type CratesDiagnostic[]
     local diagnostics = {}
     ---@type table<string,CargoSection>
-    local s_cache = {}
+    local sections = {}
     ---@type table<string,CargoCrate>
-    local cache = {}
+    local crates = {}
 
     for _, diag in ipairs(diags) do
         local diagnostic = CratesDiagnostic.new({
@@ -137,35 +137,35 @@ function M.process_manifest(manifest, diags)
                 CratesDiagnosticKind.WORKSPACE_SECTION_HAS_TARGET,
                 vim.diagnostic.severity.ERROR
             ))
-        elseif s_cache[key] then
+        elseif sections[key] then
             table.insert(diagnostics, section_diagnostic(
-                s_cache[key],
+                sections[key],
                 CratesDiagnosticKind.SECTION_DUP_ORIG,
                 vim.diagnostic.severity.HINT,
                 SectionScope.HEADER,
-                { lines = s_cache[key].lines }
+                { lines = sections[key].tbl.lines }
             ))
             table.insert(diagnostics, section_diagnostic(
                 section,
                 CratesDiagnosticKind.SECTION_DUP,
                 vim.diagnostic.severity.ERROR,
                 nil,
-                { lines = section.lines }
+                { lines = section.tbl.lines }
             ))
         else
-            s_cache[key] = section
+            sections[key] = section
         end
     end
 
     for _, crate in ipairs(manifest.crates) do
-        local key = crate:cache_key()
+        local key = crate:info_key()
         if crate.section.invalid then
             goto continue
         end
 
-        if cache[key] then
+        if crates[key] then
             table.insert(diagnostics, crate_diagnostic(
-                cache[key],
+                crates[key],
                 CratesDiagnosticKind.CRATE_DUP_ORIG,
                 vim.diagnostic.severity.HINT
             ))
@@ -175,7 +175,7 @@ function M.process_manifest(manifest, diags)
                 vim.diagnostic.severity.ERROR
             ))
         else
-            cache[key] = crate
+            crates[key] = crate
 
             ---@type table<string,integer>
             local feat_indices = {}
@@ -205,7 +205,7 @@ function M.process_manifest(manifest, diags)
         ::continue::
     end
 
-    return cache, diagnostics
+    return diagnostics
 end
 
 ---@param crate CargoCrate

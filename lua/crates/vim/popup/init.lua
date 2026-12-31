@@ -22,7 +22,7 @@ local M = {}
 local function line_crate_info()
     local cursor = util.cursor_pos()
 
-    local _, crate = util.get_crate_at(cursor)
+    local crate = util.get_crate_at(cursor)
     if not crate then
         return
     end

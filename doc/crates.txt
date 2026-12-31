@@ -79,6 +79,7 @@ For more information about individual config options see |crates-config|.
         smart_insert = true,
         remove_enabled_default_features = true,
         remove_empty_features = true,
+        infer_sorted_features = true,
         insert_closing_quote = true,
         insert_closing_delimiter = true,
         autoload = true,
@@ -391,6 +392,18 @@ update_all_crates({alt}: `boolean?`)              *crates.update_all_crates()*
     See `crates.upgrade_crate()`.
 
 
+use_git_source()                                     *crates.use_git_source()*
+    Convert crate dependency to use a git source instead of version number.
+
+
+sort_crates()                                           *crates.sort_crates()*
+    Sort the crates inside a dependency section.
+
+
+sort_crate_features()                           *crates.sort_crate_features()*
+    Sort the crate features alphabetically.
+
+
                                  *crates.expand_plain_crate_to_inline_table()*
 expand_plain_crate_to_inline_table()
     Expand a plain crate declaration into an inline table.
@@ -398,10 +411,6 @@ expand_plain_crate_to_inline_table()
 
 extract_crate_into_table()                 *crates.extract_crate_into_table()*
     Extract an crate declaration from a dependency section into a table.
-
-
-use_git_source()                                     *crates.use_git_source()*
-    Convert crate dependency to use a git source instead of version number.
 
 
 open_homepage()                                       *crates.open_homepage()*
@@ -479,6 +488,8 @@ commands:
     - |crates.update_crates()|
     - |crates.update_all_crates()|
     - |crates.use_git_source()|
+    - |crates.sort_crates()|
+    - |crates.sort_crate_features()|
     - |crates.expand_plain_crate_to_inline_table()|
     - |crates.extract_crate_into_table()|
     - |crates.open_homepage()|
@@ -534,6 +545,13 @@ remove_empty_features                    *crates-config-remove_empty_features*
     Type: `boolean`, Default: `true`
 
     Whether to the empty `features = []` list when the last feature is disabled.
+
+
+infer_sorted_features                    *crates-config-infer_sorted_features*
+    Type: `boolean`, Default: `true`
+
+    Whether to insert features in alphabetical order, if the existing list
+    is already alphabetically sorted.
 
 
 insert_closing_quote                      *crates-config-insert_closing_quote*
