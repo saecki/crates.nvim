@@ -140,6 +140,7 @@ local function remove_container_item(container, index)
     end
 
     local prev = list[index - 1]
+    local entry = list[index]
     local next = list[index + 1]
 
     local replace_start = util.range_start(list_range)
@@ -154,7 +155,17 @@ local function remove_container_item(container, index)
     ---@type string
     local replacement
 
-    if is_multiline(replace_start, replace_end) then
+    --- Only consider this to be a multi-line edit, if the whitespace before
+    --- *and* after the items spans multiple lines. Removing the `features`
+    --- entry in the example below, should be treated like a single-line edit:
+    ---
+    --- ```toml
+    --- [dependencies]
+    --- diesel = { version = "1.4.8", features = [
+    ---   "another",
+    --- ] }
+    --- ```
+    if is_multiline(replace_start, entry:range_start()) and is_multiline(entry:range_end(), replace_end) then
         ---@type vim.Pos
         local line_start = vim.pos(replace_end.buf, replace_end.row, 0)
         replace_end = line_start
