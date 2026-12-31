@@ -115,7 +115,7 @@ function M.get_section_at(pos)
     end
 
     for _, section in ipairs(cache.manifest.sections) do
-        if section.tbl.header.range:has(pos) then
+        if section.tbl.lines:has(pos.row) then
             return section
         end
     end

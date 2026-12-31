@@ -333,7 +333,7 @@ function M.get_actions()
         end
     end
 
-    if section and not section.name then
+    if section and not section.name and section.tbl.header.range:has(cursor) then
         if not section.tbl:is_sorted() then
             table.insert(actions, {
                 name = "sort crates",
