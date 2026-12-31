@@ -1,4 +1,4 @@
-local semver = require("crates.semver")
+local semver = require("crates.fmt.semver")
 
 local function match(version, requirement)
     local v = semver.parse_version(version)
