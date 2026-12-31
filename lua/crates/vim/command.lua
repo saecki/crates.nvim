@@ -20,6 +20,9 @@ local sub_commands = {
     { "update_all_crates",                  actions.update_all_crates },
     { "use_git_source",                     actions.use_git_source },
 
+    { "sort_crates",                        actions.sort_crates },
+    { "sort_crate_features",                actions.sort_crate_features },
+
     { "expand_plain_crate_to_inline_table", actions.expand_plain_crate_to_inline_table },
     { "extract_crate_into_table",           actions.extract_crate_into_table },
 

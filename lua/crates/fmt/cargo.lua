@@ -1,3 +1,4 @@
+local state = require("crates.core.state")
 local common = require("crates.fmt.common")
 local Parser = common.Parser
 local semver = require("crates.fmt.semver")
@@ -28,10 +29,7 @@ function Manifest.new()
 end
 
 ---@class CargoSection
----Range of the header text, including the brackets `[]`.
----@field header TomlHeader
----The end-inclusive last non-whitespace line of the section.
----@field lines LineRange
+---@field tbl TomlTable
 ---
 ---Whether this is a workspace dependency.
 ---@field workspace boolean?
@@ -39,6 +37,8 @@ end
 ---@field target TomlKey?
 ---Whether these are `build-`, `dev-`, or regular dependencies.
 ---@field kind CargoSectionKind
+---All crates in this section.
+---@field crates CargoCrate[]
 ---
 ---Whether this section is invalid, because both `workspace` and a more specific
 ---`target` or `kind` are specified.
@@ -98,6 +98,9 @@ end
 ---@field eq vim.Range?
 
 ---@class CargoCrate
+---The cached `CargoCrate:info_key()`
+---@field private _cached_info_key string?
+---
 --- The explicit name is either the name of the package, or a rename
 --- if the following syntax is used:
 --- explicit_name = { package = "package" }
@@ -195,6 +198,23 @@ function Crate:feat_iter()
     end
 end
 
+---Whether the feature list is sorted.
+---
+---@return boolean
+function Crate:feat_is_sorted()
+    local sorted = true
+    local prev = nil
+    for _, feat in self:feat_iter() do
+        if prev and prev.value.text > feat.value.text then
+            sorted = false
+            break
+        end
+        prev = feat
+    end
+
+    return sorted
+end
+
 ---@return boolean
 function Crate:is_def_enabled()
     return not self.def or self.def.value.val
@@ -212,14 +232,17 @@ function Crate:package()
 end
 
 ---@return string
-function Crate:cache_key()
-    return string.format(
-        "%s:%s:%s:%s",
-        self.section.target or "",
-        self.section.workspace and "workspace" or "",
-        self.section.kind,
-        self.explicit_name
-    )
+function Crate:info_key()
+    if not self._cached_info_key then
+        self._cached_info_key = string.format(
+            "%s:%s:%s:%s",
+            self.section.target or "",
+            self.section.workspace and "workspace" or "",
+            self.section.kind,
+            state.normalize_crate_name(self.explicit_name.text)
+        )
+    end
+    return self._cached_info_key
 end
 
 ---@class CargoFeature: TomlItemString
@@ -309,6 +332,10 @@ end
 ---@param manifest CargoManifest
 ---@param crate CargoCrate
 local function finish_crate(diags, manifest, crate)
+    for _, entry in ipairs(crate.entries) do
+        set_crate_entry(diags, crate, entry)
+    end
+
     if crate.workspace then
         crate.dep_kind = DepKind.WORKSPACE
     elseif crate.path then
@@ -317,10 +344,7 @@ local function finish_crate(diags, manifest, crate)
         crate.dep_kind = DepKind.GIT
     end
 
-    for _, entry in ipairs(crate.entries) do
-        set_crate_entry(diags, crate, entry)
-    end
-
+    table.insert(crate.section.crates, crate)
     table.insert(manifest.crates, crate)
 end
 
@@ -494,12 +518,12 @@ local function check_section(diags, manifest, tbl)
     end
 
     local section = Section.new({
-        header = tbl.header,
-        lines = tbl.lines,
+        tbl = tbl,
 
         target = target,
         workspace = workspace,
         kind = kind,
+        crates = {},
 
         invalid = invalid,
 

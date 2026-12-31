@@ -133,6 +133,15 @@ entry(M.schema, {
     ]],
 })
 entry(M.schema, {
+    name = "infer_sorted_features",
+    type = BOOLEAN_TYPE,
+    default = true,
+    description = [[
+        Whether to insert features in alphabetical order, if the existing list
+        is already alphabetically sorted.
+    ]],
+})
+entry(M.schema, {
     name = "insert_closing_quote",
     type = BOOLEAN_TYPE,
     default = true,

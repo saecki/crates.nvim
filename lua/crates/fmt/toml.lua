@@ -67,6 +67,26 @@ function Table:key_index(key)
     end
 end
 
+---Whether the table entries are alphabetically ordered by key.
+---
+---@return boolean
+function Table:is_sorted()
+    local sorted = true
+    local prev = nil
+    for _, entry in ipairs(self.entries) do
+        -- Ignore entries without keys.
+        if entry.key then
+            if prev and prev.key.text > entry.key.text then
+                sorted = false
+                break
+            end
+            prev = entry
+        end
+    end
+
+    return sorted
+end
+
 ---Either a table or array-of-tables header
 ---@class TomlHeader
 ---Range of the header, including the brackets `[]`.

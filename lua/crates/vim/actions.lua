@@ -12,7 +12,7 @@ local M = {}
 ---@field action function
 
 function M.use_git_source()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
 
     if crate and crate.vers and not crate.git then
         local api_crate = state.api_cache[crate:package().text]
@@ -30,11 +30,9 @@ end
 
 ---@param alt boolean?
 function M.upgrade_crate(alt)
-    local pos = util.cursor_pos()
-    local key, crate = util.get_crate_at(pos)
-    local info = util.get_buf_info(pos.buf)
-    if crate and info then
-        edit.upgrade_crates({ [key] = crate }, info, alt)
+    local crate = util.get_crate_at(util.cursor_pos())
+    if crate then
+        edit.upgrade_crates({ crate }, alt)
     end
 end
 
@@ -42,65 +40,72 @@ end
 function M.upgrade_crates(alt)
     local range = util.selection_range()
     local crates = util.get_crates_within(range)
-    local info = util.get_buf_info(range.buf)
-    if next(crates) and info then
-        edit.upgrade_crates(crates, info, alt)
-    end
+    edit.upgrade_crates(crates, alt)
 end
 
 ---@param alt boolean?
 function M.upgrade_all_crates(alt)
     local buf = util.current_buf()
     local cache = state.buf_cache[buf]
-    if cache.crates and cache.info then
-        edit.upgrade_crates(cache.crates, cache.info, alt)
+    if cache then
+        edit.upgrade_crates(cache.manifest.crates, alt)
     end
 end
 
 ---@param alt boolean?
 function M.update_crate(alt)
-    local pos = util.cursor_pos()
-    local key, crate = util.get_crate_at(pos)
-    local info = util.get_buf_info(pos.buf)
-    if crate and info then
-        edit.update_crates({ [key] = crate }, info, alt)
+    local crate = util.get_crate_at(util.cursor_pos())
+    if crate then
+        edit.update_crates({ crate }, alt)
     end
 end
 
+---@param alt boolean?
 function M.update_crates(alt)
     local range = util.selection_range()
     local crates = util.get_crates_within(range)
-    local info = util.get_buf_info(range.buf)
-    if next(crates) and info then
-        edit.update_crates(crates, info, alt)
-    end
+    edit.update_crates(crates, alt)
 end
 
 ---@param alt boolean?
 function M.update_all_crates(alt)
     local buf = util.current_buf()
     local cache = state.buf_cache[buf]
-    if cache.crates and cache.info then
-        edit.update_crates(cache.crates, cache.info, alt)
+    if cache then
+        edit.update_crates(cache.manifest.crates, alt)
+    end
+end
+
+function M.sort_crate_features()
+    local crate = util.get_crate_at(util.cursor_pos())
+    if crate and crate.feat then
+        edit.sort_features(crate)
+    end
+end
+
+function M.sort_crates()
+    local section = util.get_section_at(util.cursor_pos())
+    if section and not section.name then
+        edit.sort_table(section.tbl)
     end
 end
 
 function M.expand_plain_crate_to_inline_table()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         edit.expand_plain_crate_to_inline_table(crate)
     end
 end
 
 function M.extract_crate_into_table()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         edit.extract_crate_into_table(crate)
     end
 end
 
 function M.open_homepage()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         local api_crate = state.api_cache[crate:package().text]
         if api_crate and api_crate.homepage then
@@ -116,7 +121,7 @@ function M.open_homepage()
 end
 
 function M.open_repository()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         local api_crate = state.api_cache[crate:package().text]
         if api_crate and api_crate.repository then
@@ -132,7 +137,7 @@ function M.open_repository()
 end
 
 function M.open_documentation()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         local api_crate = state.api_cache[crate:package().text]
         local url = api_crate and api_crate.documentation
@@ -142,14 +147,14 @@ function M.open_documentation()
 end
 
 function M.open_crates_io()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         util.open_url(util.crates_io_url(crate:package().text))
     end
 end
 
 function M.open_lib_rs()
-    local _, crate = util.get_crate_at(util.cursor_pos())
+    local crate = util.get_crate_at(util.cursor_pos())
     if crate then
         util.open_url(util.lib_rs_url(crate:package().text))
     end
@@ -208,7 +213,8 @@ function M.get_actions()
     local buf = util.current_buf()
     local buf_cache = state.buf_cache[buf]
     local cursor = util.cursor_pos()
-    local key, crate = util.get_crate_at(cursor)
+    local crate = util.get_crate_at(cursor)
+    local section = util.get_section_at(cursor)
 
     local diagnostics = util.get_buf_diagnostics(buf) or {}
     for _, diag in ipairs(diagnostics) do
@@ -266,8 +272,8 @@ function M.get_actions()
         ::continue::
     end
 
-    if key and crate then
-        local info = buf_cache.info[key]
+    if crate then
+        local info = buf_cache.info[crate:info_key()]
         if info then
             if info.vers_update then
                 table.insert(actions, {
@@ -284,6 +290,13 @@ function M.get_actions()
         end
 
         -- refactorings
+        if crate.feat and crate.feat.assign_range:has(cursor) and not crate:feat_is_sorted() then
+            table.insert(actions, {
+                name = "sort crate features",
+                action = M.sort_crate_features,
+            })
+        end
+
         if crate.syntax == cargo.CrateSyntax.PLAIN then
             table.insert(actions, {
                 name = "expand crate to inline table",
@@ -297,44 +310,59 @@ function M.get_actions()
             })
         end
 
-        if crate.vers and not crate.git then
+        if crate.vers and crate.vers.assign_range:has(cursor) and not crate.git then
             table.insert(actions, {
                 name = "use git source",
                 action = M.use_git_source,
             })
         end
 
-        table.insert(actions, {
-            name = "open documentation",
-            action = M.open_documentation,
-        })
-        table.insert(actions, {
-            name = "open crates.io",
-            action = M.open_crates_io,
-        })
-        table.insert(actions, {
-            name = "open lib.rs",
-            action = M.open_lib_rs,
-        })
+        if crate.explicit_name.literal_range:has(cursor) then
+            table.insert(actions, {
+                name = "open documentation",
+                action = M.open_documentation,
+            })
+            table.insert(actions, {
+                name = "open crates.io",
+                action = M.open_crates_io,
+            })
+            table.insert(actions, {
+                name = "open lib.rs",
+                action = M.open_lib_rs,
+            })
+        end
     end
 
-    local has_update = false
-    local has_upgrade = false
-    for _, info in pairs(buf_cache.info) do
-        has_update = has_update or (info.vers_update ~= nil)
-        has_upgrade = has_upgrade or (info.vers_upgrade ~= nil)
-    end
-    if has_update then
-        table.insert(actions, {
-            name = "update all crates",
-            action = M.update_all_crates,
-        })
-    end
-    if has_upgrade then
-        table.insert(actions, {
-            name = "upgrade all crates",
-            action = M.upgrade_all_crates,
-        })
+    if section and not section.name then
+        if not section.tbl:is_sorted() then
+            table.insert(actions, {
+                name = "sort crates",
+                action = M.sort_crates,
+            })
+        end
+
+        local has_update = false
+        local has_upgrade = false
+        vim.print(#section.crates)
+        for _, c in ipairs(section.crates) do
+            local info = buf_cache.info[c:info_key()]
+            if info then
+                has_update = has_update or (info.vers_update ~= nil)
+                has_upgrade = has_upgrade or (info.vers_upgrade ~= nil)
+            end
+        end
+        if has_update then
+            table.insert(actions, {
+                name = "update all crates in section",
+                action = function() edit.update_crates(section.crates) end,
+            })
+        end
+        if has_upgrade then
+            table.insert(actions, {
+                name = "upgrade all crates in section",
+                action = function() edit.upgrade_crates(section.crates) end,
+            })
+        end
     end
 
     return actions

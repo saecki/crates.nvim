@@ -110,6 +110,16 @@ local M = {
     ---See `f#crates.upgrade_crate()`.
     ---@type fun(alt: boolean?)
     update_all_crates = actions.update_all_crates,
+    ---Convert crate dependency to use a git source instead of version number.
+    ---@type fun()
+    use_git_source = actions.use_git_source,
+
+    ---Sort the crates inside a dependency section.
+    ---@type fun()
+    sort_crates = actions.sort_crates,
+    ---Sort the crate features alphabetically.
+    ---@type fun()
+    sort_crate_features = actions.sort_crate_features,
 
     ---Expand a plain crate declaration into an inline table.
     ---@type fun()
@@ -117,9 +127,6 @@ local M = {
     ---Extract an crate declaration from a dependency section into a table.
     ---@type fun()
     extract_crate_into_table = actions.extract_crate_into_table,
-    ---Convert crate dependency to use a git source instead of version number.
-    ---@type fun()
-    use_git_source = actions.use_git_source,
 
     ---Open the homepage of the crate on the current line.
     ---@type fun()
