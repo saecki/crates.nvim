@@ -343,7 +343,6 @@ function M.get_actions()
 
         local has_update = false
         local has_upgrade = false
-        vim.print(#section.crates)
         for _, c in ipairs(section.crates) do
             local info = buf_cache.info[c:info_key()]
             if info then
