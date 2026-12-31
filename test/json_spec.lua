@@ -1,20 +1,20 @@
-local api = require("crates.api")
-local semver = require("crates.semver")
-local time = require("crates.time")
+local api = require("crates.core.api")
+local semver = require("crates.fmt.semver")
+local SemVer = semver.SemVer
+local time = require("crates.fmt.time")
 local DateTime = time.DateTime
-local types = require("crates.types")
-local Cond = types.Cond
+local types = require("crates.util.types")
 local ApiDependencyKind = types.ApiDependencyKind
 local ApiFeatures = types.ApiFeatures
-local SemVer = types.SemVer
-local Span = types.Span
 
----@generic T
+---@generic T: table<any, any>
 ---@param t T
 ---@return T
 local function shallow_copy(t)
+    ---@cast t table<any, any>
+    ---@type table<any, any>
     local new = {}
-    for k,v in pairs(t) do
+    for k, v in pairs(t) do
         new[k] = v
     end
     return new
@@ -23,7 +23,7 @@ end
 describe("json", function()
     ---@type string
     local index_json_str
-    ---@type string
+    ---@type table<string, any>
     local meta_json
     it("read index file", function()
         index_json_str = io.open("test/diesel_index.json"):read("a")
@@ -39,8 +39,8 @@ describe("json", function()
     it("parse crate", function()
         local crate = api.parse_crate(index_json_str, meta_json)
         assert.is_not_nil(crate)
+        ---@cast crate -nil
 
-        ---@type ApiCrate
         local crate_without_versions = shallow_copy(crate)
         crate_without_versions.versions = nil
 
@@ -72,7 +72,6 @@ describe("json", function()
         }, crate_without_versions)
 
         local version = crate.versions[5]
-        ---@type ApiVersion
         local version_without_deps = shallow_copy(version)
         version_without_deps.deps = nil
 
@@ -114,27 +113,27 @@ describe("json", function()
                 { name = "with-deprecated",                                                 members = { "diesel_derives/with-deprecated" } },
                 { name = "without-deprecated",                                              members = { "diesel_derives/without-deprecated" } },
 
-                { name = "dep:bigdecimal",                                                  members = {},                                                                                       dep = true },
-                { name = "dep:bitflags",                                                    members = {},                                                                                       dep = true },
-                { name = "dep:byteorder",                                                   members = {},                                                                                       dep = true },
-                { name = "dep:chrono",                                                      members = {},                                                                                       dep = true },
-                { name = "dep:ipnet",                                                       members = {},                                                                                       dep = true },
-                { name = "dep:ipnetwork",                                                   members = {},                                                                                       dep = true },
-                { name = "dep:itoa",                                                        members = {},                                                                                       dep = true },
-                { name = "dep:libc",                                                        members = {},                                                                                       dep = true },
-                { name = "dep:libsqlite3-sys",                                              members = {},                                                                                       dep = true },
-                { name = "dep:mysqlclient-sys",                                             members = {},                                                                                       dep = true },
-                { name = "dep:num-bigint",                                                  members = {},                                                                                       dep = true },
-                { name = "dep:num-integer",                                                 members = {},                                                                                       dep = true },
-                { name = "dep:num-traits",                                                  members = {},                                                                                       dep = true },
-                { name = "dep:percent-encoding",                                            members = {},                                                                                       dep = true },
-                { name = "dep:pq-sys",                                                      members = {},                                                                                       dep = true },
-                { name = "dep:quickcheck",                                                  members = {},                                                                                       dep = true },
-                { name = "dep:r2d2",                                                        members = {},                                                                                       dep = true },
-                { name = "dep:serde_json",                                                  members = {},                                                                                       dep = true },
-                { name = "dep:time",                                                        members = {},                                                                                       dep = true },
-                { name = "dep:url",                                                         members = {},                                                                                       dep = true },
-                { name = "dep:uuid",                                                        members = {},                                                                                       dep = true },
+                { name = "dep:bigdecimal",                                                  members = {},                                                                                           dep = true },
+                { name = "dep:bitflags",                                                    members = {},                                                                                           dep = true },
+                { name = "dep:byteorder",                                                   members = {},                                                                                           dep = true },
+                { name = "dep:chrono",                                                      members = {},                                                                                           dep = true },
+                { name = "dep:ipnet",                                                       members = {},                                                                                           dep = true },
+                { name = "dep:ipnetwork",                                                   members = {},                                                                                           dep = true },
+                { name = "dep:itoa",                                                        members = {},                                                                                           dep = true },
+                { name = "dep:libc",                                                        members = {},                                                                                           dep = true },
+                { name = "dep:libsqlite3-sys",                                              members = {},                                                                                           dep = true },
+                { name = "dep:mysqlclient-sys",                                             members = {},                                                                                           dep = true },
+                { name = "dep:num-bigint",                                                  members = {},                                                                                           dep = true },
+                { name = "dep:num-integer",                                                 members = {},                                                                                           dep = true },
+                { name = "dep:num-traits",                                                  members = {},                                                                                           dep = true },
+                { name = "dep:percent-encoding",                                            members = {},                                                                                           dep = true },
+                { name = "dep:pq-sys",                                                      members = {},                                                                                           dep = true },
+                { name = "dep:quickcheck",                                                  members = {},                                                                                           dep = true },
+                { name = "dep:r2d2",                                                        members = {},                                                                                           dep = true },
+                { name = "dep:serde_json",                                                  members = {},                                                                                           dep = true },
+                { name = "dep:time",                                                        members = {},                                                                                           dep = true },
+                { name = "dep:url",                                                         members = {},                                                                                           dep = true },
+                { name = "dep:uuid",                                                        members = {},                                                                                           dep = true },
             }),
         }, version_without_deps)
 

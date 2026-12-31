@@ -1,5 +1,6 @@
 local M = {}
 
+---TODO: Look into vim.async
 ---@param f function
 ---@param ... any
 function M.launch(f, ...)
