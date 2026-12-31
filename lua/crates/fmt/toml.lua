@@ -567,8 +567,6 @@ function M.parse_array(parser)
     if unclosed then
         -- Rewind parser to the end of the last valid item.
         local last = items[#items]
-        -- FIXME: Because the item range doesn't include the comma, the range
-        -- of the array will end before it.
         local range_end = last and last:range_end() or items_start
         parser:rewind(range_end)
         items_end = range_end
@@ -658,8 +656,6 @@ function M.parse_inline_table(parser)
     if unclosed then
         -- Rewind parser to the end of the last valid item.
         local last = entries[#entries]
-        -- FIXME: Because the entry range doesn't include the comma, the range
-        -- of the inline-table will end before it.
         local range_end = last and last:range_end() or entries_start
         parser:rewind(range_end)
         entries_end = range_end
