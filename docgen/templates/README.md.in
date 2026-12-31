@@ -4,9 +4,6 @@
 
 A neovim plugin that helps managing crates.io dependencies.
 
-> [!IMPORTANT]
-> [See breaking changes](https://github.com/Saecki/crates.nvim/issues/89)
-
 [Screencast from 2023-03-11 05-29-22.webm](https://user-images.githubusercontent.com/43008152/224464963-9810110f-2923-4346-a442-9d4f2723bdff.webm)
 
 ## Setup
