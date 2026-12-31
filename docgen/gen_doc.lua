@@ -1,5 +1,5 @@
 #!/bin/sh
-_=[[
+_ = [[
 exec nvim -l "$0" "$@"
 ]]
 
@@ -8,7 +8,7 @@ local highlight = require("lua.crates.vim.highlight")
 local version = vim.env["RELEASE_VERSION"] or "unstable"
 local stable_version = nil
 do
-    local file = io.open("docgen/shared/stable.txt")
+    local file = assert(io.open("docgen/shared/stable.txt"))
     stable_version = vim.trim(file:read("*a"))
     file:close()
 end
@@ -27,8 +27,7 @@ end
 ---@param indent integer
 ---@param filename string
 local function gen_from_shared_file(lines, indent, filename)
-    local infile = io.open("docgen/shared/" .. filename, "r")
-    ---@cast infile -nil
+    local infile = assert(io.open("docgen/shared/" .. filename, "r"))
     ---@param l string
     for l in infile:lines("*l") do
         l = string.rep("    ", indent) .. l
@@ -449,6 +448,7 @@ local function gen_markdown(inpath, outpath)
                 gen_from_shared_file(lines, indent, ph)
             end
         else
+            ---@type string
             l = l:gsub("<VERSION>", version)
             l = l:gsub("<STABLE>", stable_version)
             table.insert(lines, l)
