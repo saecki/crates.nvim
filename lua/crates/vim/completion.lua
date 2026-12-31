@@ -335,7 +335,7 @@ local function complete_crates(name, crate, cursor)
     for _, r in ipairs(search) do
         local result = state.search_cache.results[r]
         ---@type lsp.CompletionItem
-        local item ={
+        local item = {
             label = result.name,
             labelDetails = {
                 description = result.newest_version,

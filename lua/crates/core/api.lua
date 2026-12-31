@@ -350,32 +350,32 @@ function M.parse_crate(index_json_str, meta_json)
         -- collect deduplicated list from `features` and `features2`
         local features2 = json.features2 or {}
         local function insert_features(features)
-        ---@param name string
-        ---@param members string[]
-        for name, members in pairs(features) do
-            for i, m in ipairs(members) do
-                if json.features[m] or features2[m] then
-                    goto continue
-                end
-
-                -- enforce explicit `dep:<crate_name>` syntax
-                for _, d in ipairs(version.deps) do
-                    if d.name == m then
-                        members[i] = "dep:" .. m
-                        break
+            ---@param name string
+            ---@param members string[]
+            for name, members in pairs(features) do
+                for i, m in ipairs(members) do
+                    if json.features[m] or features2[m] then
+                        goto continue
                     end
+
+                    -- enforce explicit `dep:<crate_name>` syntax
+                    for _, d in ipairs(version.deps) do
+                        if d.name == m then
+                            members[i] = "dep:" .. m
+                            break
+                        end
+                    end
+
+                    ::continue::
                 end
 
-                ::continue::
+                table.sort(members, sort_feature_members)
+
+                version.features:insert({
+                    name = name,
+                    members = members,
+                })
             end
-
-            table.sort(members, sort_feature_members)
-
-            version.features:insert({
-                name = name,
-                members = members,
-            })
-        end
         end
         insert_features(json.features)
         insert_features(features2)
