@@ -402,7 +402,7 @@ local function parse_value(parser, string_stop_set)
             type = Type.BOOL,
             val = false
         }
-    elseif parser:find("[0-9]+", true) then
+    elseif parser:find("[%+%-]?[0-9]+", true) then
         -- int or float
         local type = Type.INT
         if parser:eat(".") then
