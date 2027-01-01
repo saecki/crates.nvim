@@ -96,8 +96,8 @@ function M.entry_insert_index(crate, key)
     local ordinal = DEFAULT_KEY_ORDINALS[key]
 
     for i, entry in ipairs(crate.entries) do
-        if entry.key then
-            local o = DEFAULT_KEY_ORDINALS[entry.key.text]
+        if entry.keys[1] then
+            local o = DEFAULT_KEY_ORDINALS[entry.keys[1].text]
             if o > ordinal then
                 return i
             end
@@ -772,14 +772,15 @@ function M.sort_table(tbl)
         return {
             -- Move entire table lines.
             range = LineRange.from_range(entry.assign_range):to_range(),
-            sort_key = entry.key.text,
+            -- TODO: Sort with multiple keys.
+            sort_key = entry.keys[1].text,
         }
     end
 
     M.sort_items(vim.iter(tbl.entries)
         ---@param entry TomlEntry
         ---@return boolean
-        :filter(function(entry) return entry.key ~= nil end)
+        :filter(function(entry) return entry.keys[1] ~= nil end)
         :map(sortable_table_entries))
 end
 

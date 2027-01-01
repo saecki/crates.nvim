@@ -61,7 +61,8 @@ end
 ---@return integer?
 function Table:key_index(key)
     for i, entry in ipairs(self.entries) do
-        if entry.key and entry.key.text == key then
+        local first = entry.keys[1]
+        if first and first.text == key then
             return i
         end
     end
@@ -72,15 +73,17 @@ end
 ---@return boolean
 function Table:is_sorted()
     local sorted = true
+    ---@type TomlKey?
     local prev = nil
     for _, entry in ipairs(self.entries) do
         -- Ignore entries without keys.
-        if entry.key then
-            if prev and prev.key.text > entry.key.text then
+        local key = entry and entry.keys[1]
+        if key then
+            if prev and prev.text > key.text then
                 sorted = false
                 break
             end
-            prev = entry
+            prev = key
         end
     end
 
@@ -106,7 +109,7 @@ end
 ---The range of key-value assignment, excluding surrounding whitespace and the optional comma.
 ---@field assign_range vim.Range
 ---The key of the entry.
----@field key TomlKey?
+---@field keys TomlKey[]
 ---The equals sign between key and value.
 ---@field eq vim.Range?
 ---The value of the entry.
@@ -238,7 +241,7 @@ end
 ---@return integer?
 function InlineTable:key_index(key)
     for i, entry in ipairs(self.entries) do
-        if entry.key and entry.key.text == key then
+        if entry.keys[1] and entry.keys[1].text == key then
             return i
         end
     end
@@ -619,6 +622,7 @@ function M.parse_inline_table(parser)
 
             -- Create entry, in case a comma was found
             entry = Entry.new({
+                keys = {},
                 assign_range = vim.range(assign_start, assign_end),
             })
         end
@@ -632,7 +636,7 @@ function M.parse_inline_table(parser)
         parser:skip_whitespace(true)
 
         if parser:at("}") then
-            if entry.key or entry.value or entry.comma then
+            if entry.keys[1] or entry.value or entry.comma then
                 table.insert(entries, entry)
             end
             break
@@ -643,7 +647,7 @@ function M.parse_inline_table(parser)
 
             -- If both the entry *and* the following comma are missing, there is
             -- a more fundamental parsing issue.
-            if not entry.key and not entry.value then
+            if not entry.keys[1] and not entry.value then
                 break
             end
         end
@@ -690,8 +694,8 @@ function M.parse_entry(parser, string_stop_set)
     local range_start = parser:pos()
 
     -- TODO: add support for dotted keys here.
-    local key = M.parse_key(parser, (string_stop_set or "") .. "%.=")
-    if not key then
+    local keys = M.parse_dotted_key(parser, (string_stop_set or "") .. "%.=")
+    if not keys then
         -- Allow missing keys, if there is an equals sign.
         if not parser:at("=") then
             return
@@ -727,7 +731,7 @@ function M.parse_entry(parser, string_stop_set)
 
     return Entry.new({
         assign_range = vim.range(range_start, range_end),
-        key = key,
+        keys = keys or {},
         eq = vim.range(eq_start, eq_end),
         value = value,
     })
