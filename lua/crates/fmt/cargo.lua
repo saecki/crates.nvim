@@ -257,10 +257,10 @@ end
 ---@param crate CargoCrate
 ---@param entry TomlEntry
 local function set_crate_entry(diags, crate, entry)
-    if entry.key == nil then
+    if #entry.keys ~= 1 then
         return
     end
-    local key = entry.key.text
+    local key = entry.keys[1].text
 
     -- string array
     if key == "features" then
@@ -312,12 +312,12 @@ local function set_crate_entry(diags, crate, entry)
         if key == "default_features" then
             -- TODO: check package version.
             diags:warn(
-                entry.key.literal_range,
+                entry.keys[1].literal_range,
                 "`default_features` is deprecated, use `default-features` with a `-` instead"
             )
 
             -- Fixup the entry.
-            entry.key.text = "default-features"
+            entry.keys[1].text = "default-features"
         end
 
         local def = toml.expect_entry_bool(diags, entry)
@@ -353,7 +353,7 @@ end
 ---@param section CargoSection
 ---@param entry TomlEntry
 local function check_crate(diags, manifest, section, entry)
-    if not entry.key then
+    if #entry.keys ~= 1 then
         return
     end
 
@@ -362,7 +362,7 @@ local function check_crate(diags, manifest, section, entry)
         -- Store workign crate, to provide completion.
         ---@type WorkingCrate
         local working = {
-            name = entry.key,
+            name = entry.keys[1],
             eq = entry.eq,
         }
         table.insert(manifest.working_crates, working)
@@ -378,6 +378,7 @@ local function check_crate(diags, manifest, section, entry)
         -- HACK: Create a fake entry without a key. Maybe the `Crate` struct
         -- could be more explicit about this?
         local vers = toml.Entry.new({
+            keys = {},
             assign_range = value.literal_range,
             value = value,
             reqs = semver.parse_requirements(value.text),
@@ -385,7 +386,7 @@ local function check_crate(diags, manifest, section, entry)
         ---@cast vers CargoCrateVers
 
         crate = Crate.new({
-            explicit_name = entry.key,
+            explicit_name = entry.keys[1],
             range = entry:range(),
 
             section = section,
@@ -401,7 +402,7 @@ local function check_crate(diags, manifest, section, entry)
     elseif value.type == toml.Type.INLINE_TABLE then
         ---@cast value TomlInlineTable
         crate = Crate.new({
-            explicit_name = entry.key,
+            explicit_name = entry.keys[1],
             range = entry:range(),
 
             section = section,
